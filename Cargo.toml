@@ -1,0 +1,15 @@
+[package]
+name = "sereno"
+version = "0.1.0-dev.0"
+edition = "2024"
+description = "Bouncer XMPP do Xampu: o vigia noturno que segura a sessão"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
