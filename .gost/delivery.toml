@@ -1,0 +1,10 @@
+# Manifesto Declarativo de Entrega Contínua (CD) — sereno
+#
+# Serviço (binário Rust): o Sereno roda como contêiner OCI na Tulipa
+# (GOSPLAN §5: todo serviço em contêiner, sem daemon nativo no host).
+# A entrega concreta (imagem, publicação e deploy) entra com o ticket
+# de implementação que introduzir o serviço executável; no Dia Zero
+# este manifesto só declara a natureza do artefato.
+
+[artifacts]
+# Binário de serviço: imagem OCI construída a partir deste repo.
