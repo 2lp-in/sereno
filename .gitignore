@@ -1,0 +1,20 @@
+# Dependências e artefatos de compilação
+/target/
+**/*.rs.bk
+
+# Caches e arquivos locais
+.cache/
+.local/
+.env
+*.tmp
+*.log
+.DS_Store
+
+# Metadados de agentes locais
+.antigravity/
+
+# Saída do cargo-mutants (fase 7)
+mutants.out*/
+
+# Relatório local do Dia Zero (não versionado)
+DIA-ZERO-RELATORIO.md

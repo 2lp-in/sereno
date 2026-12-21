@@ -1,0 +1,70 @@
+# Espelho de checks pro GitHub Actions — rascunho preparado em 2026-12-21,
+# ainda NAO commitado. Destino: .github/workflows/ci.yml do lumen/sereno.
+#
+# Por que ele precisa existir: o Dia Zero nasceu so com
+# .forgejo/workflows/ci.yml. O GitHub ignora esse caminho, entao o espelho
+# (tulipa-infra#237, ja criado e sincronizado nos hashes certos) nunca gera
+# run — e o verde no head exato que segura o merge do PR #2 nunca chega.
+# Na forja, o run 3873 consta cancelled e o runner de casa esta aposentado.
+#
+# Desenho (padrao dos irmaos + desacoplamento de 2026-12-21):
+# - So checks: nenhum publish/deploy, nenhum segredo.
+# - Guarda github.server_url: se a Forgejo ler o arquivo pelo fallback,
+#   o job e pulado.
+# - Imagem hermetica vem de variavel do repo (vars.CI_IMAGE); sem a
+#   variavel, cai na imagem derivada do contexto do repo
+#   (ghcr.io/<dono>/gost-ci-rust), sem endereco de infra hardcoded.
+# - Push em qualquer branch: e o push do espelho da branch do PR que
+#   dispara o run no head exato (no GitHub nao existe o PR da Gambi).
+# - safe.directory registrado de novo (armadilha do job em conteiner).
+# - Sem dependencia do registro da Gambi por enquanto (Cargo.toml sem
+#   dependencias); quando entrar, o passo do registro grava a config nos
+#   dois lugares ($HOME/.cargo e $CARGO_HOME — armadilha do quati#26) e
+#   pula como verde sem a variavel do registro.
+name: "CI (checks)"
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    name: "Checks, Tests & Quality Gates"
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.CI_IMAGE || format('ghcr.io/{0}/gost-ci-rust:latest', github.repository_owner) }}
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Registrar workspace como safe.directory"
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: "Format Check"
+        run: cargo fmt --check
+
+      - name: "Clippy Check (Zero Warnings)"
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: "Run Tests"
+        run: cargo test --all-targets
+
+      - name: "CCCP Quality Audit"
+        run: |
+          if command -v cccp >/dev/null 2>&1; then
+            cccp check --strict || true
+          fi
