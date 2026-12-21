@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dia Zero do repositório (#1): anatomia essencial conforme a norma
   GOST v3 e o perfil Lilya 2.4.0, esqueleto Rust do binário `sereno`
   e CI hermética em `.forgejo/workflows/ci.yml`.
+- Spec do store persistente (#3): `docs/dev/store.md` — SQLite único,
+  migrações aditivas versionadas, tabelas por feature, garantia de
+  restart como teste permanente e fronteira de segredo.
+- Decisão da pilha XMPP (#4): `docs/dev/pilha-xmpp.md` — o Sereno
+  nasce sobre minidom + rxml + jid, com transporte cliente próprio e
+  fino; sem `xmpp-parsers`, sem `tokio-xmpp`, sem `chrono` na árvore.
 - Referência de protocolo (#5): `docs/dev/referencia-protocolo.md` —
   stanzas e semântica de PEP, MAM e Stream Management pelo lado do
   cliente/device, a partir do archelon e do Prosody.
