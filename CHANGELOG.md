@@ -15,3 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Spec do store persistente (#3): `docs/dev/store.md` — SQLite único,
   migrações aditivas versionadas, tabelas por feature, garantia de
   restart como teste permanente e fronteira de segredo.
+- Decisão da pilha XMPP (#4): `docs/dev/pilha-xmpp.md` — o Sereno
+  nasce sobre minidom + rxml + jid, com transporte cliente próprio e
+  fino; sem `xmpp-parsers`, sem `tokio-xmpp`, sem `chrono` na árvore.
