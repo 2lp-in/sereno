@@ -6,6 +6,10 @@ description = "Bouncer XMPP do Xampu: o vigia noturno que segura a sessão"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [profile.release]
 opt-level = 3
