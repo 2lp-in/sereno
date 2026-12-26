@@ -12,8 +12,8 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sereno::store::tempo;
 use sereno::store::Store;
+use sereno::store::tempo;
 
 fn main() {
     let caminho = caminho_do_store();
@@ -46,16 +46,16 @@ fn main() {
 fn caminho_do_store() -> PathBuf {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "--store" {
-            if let Some(valor) = args.next() {
-                return PathBuf::from(valor);
-            }
-        }
-    }
-    if let Ok(valor) = std::env::var("SERENO_STORE") {
-        if !valor.is_empty() {
+        if arg == "--store"
+            && let Some(valor) = args.next()
+        {
             return PathBuf::from(valor);
         }
+    }
+    if let Ok(valor) = std::env::var("SERENO_STORE")
+        && !valor.is_empty()
+    {
+        return PathBuf::from(valor);
     }
     PathBuf::from("sereno.sqlite")
 }

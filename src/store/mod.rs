@@ -62,10 +62,10 @@ impl Store {
     /// em transação. Qualquer falha é erro nomeado e nada fica
     /// aberto pela metade.
     pub fn abrir(caminho: &Path) -> Resultado<Store> {
-        if let Some(dir) = caminho.parent() {
-            if !dir.as_os_str().is_empty() {
-                assegurar_diretorio(dir)?;
-            }
+        if let Some(dir) = caminho.parent()
+            && !dir.as_os_str().is_empty()
+        {
+            assegurar_diretorio(dir)?;
         }
         let criado = !caminho.exists();
         if criado {

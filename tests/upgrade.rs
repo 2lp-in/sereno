@@ -11,10 +11,10 @@ mod comum;
 use std::collections::BTreeMap;
 
 use comum::*;
-use rusqlite::types::Value;
 use rusqlite::Connection;
-use sereno::store::migracoes;
+use rusqlite::types::Value;
 use sereno::store::Store;
+use sereno::store::migracoes;
 
 /// Fotografia de um banco: por tabela, as colunas e as linhas como
 /// valores, numa forma comparável.
@@ -30,9 +30,7 @@ fn fotografar(conn: &Connection) -> Fotografia {
                  ORDER BY name",
             )
             .unwrap();
-        let linhas = stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .unwrap();
+        let linhas = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
         for nome in linhas {
             tabelas.push(nome.unwrap());
         }
@@ -147,7 +145,11 @@ fn upgrade_de_cada_versao_de_esquema() {
         let caminho = copia_do_fixture(versao);
         let crua = Connection::open(&caminho).unwrap();
         let antes = fotografar(&crua);
-        let bundle_antes = if versao >= 2 { Some(bundle_cru(&crua)) } else { None };
+        let bundle_antes = if versao >= 2 {
+            Some(bundle_cru(&crua))
+        } else {
+            None
+        };
         drop(crua);
 
         // Abre com o produto: migra até a versão corrente.

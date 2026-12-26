@@ -89,7 +89,11 @@ fn popular(conn: &Connection, versao: u32) {
                 bytes(10 + id as u8, 32),
                 bytes(20 + id as u8, 32),
                 t0,
-                if id == 1 { Some("2026-01-03T00:00:00Z") } else { None },
+                if id == 1 {
+                    Some("2026-01-03T00:00:00Z")
+                } else {
+                    None
+                },
             ],
         )
         .unwrap();

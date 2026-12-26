@@ -106,7 +106,9 @@ fn criar_conta_sem_tabela_e_banco_nao_duplicada() {
     let outro = rusqlite::Connection::open(&caminho).unwrap();
     outro.execute_batch("DROP TABLE contas").unwrap();
     drop(outro);
-    let erro = store.criar_conta("outra@exemplo.org", None, T1).unwrap_err();
+    let erro = store
+        .criar_conta("outra@exemplo.org", None, T1)
+        .unwrap_err();
     assert_eq!(erro.codigo(), "banco", "veio {erro:?} ({erro})");
 }
 
@@ -243,7 +245,10 @@ fn aposentar_duas_vezes_e_erro_e_nao_mexe_no_carimbo() {
     let (mut store, _) = store_populado("aposentar2", Perfil::Legado);
     store.aposentar_signed_prekey(7, T1).unwrap();
     let erro = store.aposentar_signed_prekey(7, T2).unwrap_err();
-    assert!(matches!(erro, ErroStore::ValorInvalido { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::ValorInvalido { .. }),
+        "veio {erro:?}"
+    );
     assert_eq!(erro.codigo(), "valor-invalido");
     let spk = store.signed_prekey(7).unwrap().unwrap();
     assert_eq!(spk.aposentada_em.as_deref(), Some(T1));
@@ -288,7 +293,14 @@ fn graca_um_segundo_depois_e_divergente() {
         .nascer_sessao(&nascimento(conta, 7, Some(1), "2026-01-31T00:00:01Z"))
         .unwrap_err();
     assert_eq!(erro.codigo(), "kex-spk-id-divergente");
-    assert!(store.prekey(conta, 1).unwrap().unwrap().consumida_em.is_none());
+    assert!(
+        store
+            .prekey(conta, 1)
+            .unwrap()
+            .unwrap()
+            .consumida_em
+            .is_none()
+    );
 }
 
 // -- faxina nas fronteiras --------------------------------------------
@@ -318,7 +330,9 @@ fn faxina_nao_toca_o_que_tem_um_dia() {
             agora: T0.to_string(),
         })
         .unwrap();
-    store.marcar_entregue(entrega, "2026-12-25T12:00:00Z").unwrap();
+    store
+        .marcar_entregue(entrega, "2026-12-25T12:00:00Z")
+        .unwrap();
 
     let resumo = store.faxina(T3).unwrap();
     assert_eq!(resumo.prekeys_removidas, 0);

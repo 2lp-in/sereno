@@ -7,8 +7,8 @@
 mod comum;
 
 use comum::*;
-use sereno::store::tipos::*;
 use sereno::store::Store;
+use sereno::store::tipos::*;
 
 fn garantia(perfil: Perfil) {
     let caminho = caminho_store(match perfil {
@@ -21,10 +21,15 @@ fn garantia(perfil: Perfil) {
     store
         .registrar_identidade(&identidade(conta, perfil))
         .unwrap();
-    store.registrar_signed_prekey(&signed_prekey(conta, 7)).unwrap();
+    store
+        .registrar_signed_prekey(&signed_prekey(conta, 7))
+        .unwrap();
     let prekeys: Vec<OneTimePrekey> = (1..=5).map(|id| prekey(conta, id)).collect();
     store.registrar_prekeys(&prekeys).unwrap();
-    let material = store.material_bundle().unwrap().expect("material do bundle");
+    let material = store
+        .material_bundle()
+        .unwrap()
+        .expect("material do bundle");
     let bundle_antes = montar_bundle(&material);
     let hash_antes = hex(&bundle_antes);
     store.registrar_bundle_hash(&hash_antes).unwrap();
@@ -53,8 +58,15 @@ fn garantia(perfil: Perfil) {
 
     // Passo 4a: o bundle remontado é byte a byte idêntico, e a
     // checagem de boot confere.
-    let material = store.material_bundle().unwrap().expect("material após restart");
-    assert_eq!(montar_bundle(&material), bundle_antes, "bundle divergiu após restart");
+    let material = store
+        .material_bundle()
+        .unwrap()
+        .expect("material após restart");
+    assert_eq!(
+        montar_bundle(&material),
+        bundle_antes,
+        "bundle divergiu após restart"
+    );
     store.conferir_bundle(&hash_antes).unwrap();
 
     // Passo 4b: a sessão reaberta tem o estado gravado, e processa a
@@ -79,12 +91,21 @@ fn garantia(perfil: Perfil) {
         .sessao(conta, "contato@exemplo.org", 98765, perfil)
         .unwrap()
         .expect("sessão após segundo restart");
-    assert_eq!(sessao.estado, estado_2, "o ratchet não continuou de onde parou");
+    assert_eq!(
+        sessao.estado, estado_2,
+        "o ratchet não continuou de onde parou"
+    );
 
     // Passo 4c: prekey consumida continua consumida.
     let pk3 = store.prekey(conta, 3).unwrap().expect("prekey 3 existe");
-    assert!(pk3.consumida_em.is_some(), "prekey consumida ressuscitou no restart");
-    assert_eq!(store.contar_prekeys_disponiveis(conta).unwrap(), disponiveis_antes);
+    assert!(
+        pk3.consumida_em.is_some(),
+        "prekey consumida ressuscitou no restart"
+    );
+    assert_eq!(
+        store.contar_prekeys_disponiveis(conta).unwrap(),
+        disponiveis_antes
+    );
 }
 
 #[test]

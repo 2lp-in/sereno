@@ -32,17 +32,25 @@ fn nascimento(conta: i64, spk_id: i64, prekey_id: Option<i64>) -> NascimentoSess
 fn conta_duplicada_e_recusada() {
     let (mut store, _) = store_com_conta("conta-dup");
     let erro = store.criar_conta("dona@exemplo.org", None, T0).unwrap_err();
-    assert!(matches!(erro, ErroStore::ContaDuplicada { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::ContaDuplicada { .. }),
+        "veio {erro:?}"
+    );
 }
 
 #[test]
 fn identidade_e_singleton() {
     let (mut store, conta) = store_com_conta("singleton");
-    store.registrar_identidade(&identidade(conta, Perfil::Legado)).unwrap();
+    store
+        .registrar_identidade(&identidade(conta, Perfil::Legado))
+        .unwrap();
     let erro = store
         .registrar_identidade(&identidade(conta, Perfil::Omemo2))
         .unwrap_err();
-    assert!(matches!(erro, ErroStore::IdentidadeJaExiste), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::IdentidadeJaExiste),
+        "veio {erro:?}"
+    );
     assert_eq!(erro.codigo(), "identidade-ja-existe");
     // E a primeira continua lá, intacta.
     let lida = store.identidade().unwrap().unwrap();
@@ -53,7 +61,9 @@ fn identidade_e_singleton() {
 #[test]
 fn spk_aposentada_coexiste_e_vigente_e_a_mais_recente() {
     let (mut store, conta) = store_populado("spk", Perfil::Legado);
-    store.registrar_signed_prekey(&signed_prekey(conta, 8)).unwrap();
+    store
+        .registrar_signed_prekey(&signed_prekey(conta, 8))
+        .unwrap();
     store.aposentar_signed_prekey(7, T1).unwrap();
     let vigente = store.signed_prekey_vigente().unwrap().unwrap();
     assert_eq!(vigente.spk_id, 8);
@@ -81,7 +91,11 @@ fn material_bundle_so_tem_publico_e_prekey_disponivel() {
     // marcação de consumo não o muda (é o que a §6.1 mede). Quem
     // decide o que oferecer na publicação é o módulo OMEMO, com a
     // contagem de disponíveis ao lado.
-    let ids: Vec<i64> = material.prekeys_publicas.iter().map(|(id, _)| *id).collect();
+    let ids: Vec<i64> = material
+        .prekeys_publicas
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
     assert_eq!(ids, vec![1, 2, 3, 4, 5]);
     assert_eq!(store.contar_prekeys_disponiveis(conta).unwrap(), 4);
 }
@@ -92,8 +106,18 @@ fn material_bundle_so_tem_publico_e_prekey_disponivel() {
 fn nascimento_feliz_consome_registra_e_loga() {
     let (mut store, conta) = store_populado("nascimento-ok", Perfil::Legado);
     store.nascer_sessao(&nascimento(conta, 7, Some(3))).unwrap();
-    assert!(store.prekey(conta, 3).unwrap().unwrap().consumida_em.is_some());
-    let sessao = store.sessao(conta, CONTATO, 98765, Perfil::Legado).unwrap().unwrap();
+    assert!(
+        store
+            .prekey(conta, 3)
+            .unwrap()
+            .unwrap()
+            .consumida_em
+            .is_some()
+    );
+    let sessao = store
+        .sessao(conta, CONTATO, 98765, Perfil::Legado)
+        .unwrap()
+        .unwrap();
     assert_eq!(sessao.estado, b"estado-inicial".to_vec());
     let eventos = store.eventos_recentes(conta, 10).unwrap();
     assert_eq!(eventos.len(), 1);
@@ -104,11 +128,25 @@ fn nascimento_feliz_consome_registra_e_loga() {
 #[test]
 fn nascimento_com_spk_desconhecida_nao_consome_nada() {
     let (mut store, conta) = store_populado("nascimento-spk", Perfil::Legado);
-    let erro = store.nascer_sessao(&nascimento(conta, 999, Some(3))).unwrap_err();
+    let erro = store
+        .nascer_sessao(&nascimento(conta, 999, Some(3)))
+        .unwrap_err();
     assert_eq!(erro.codigo(), "sessao-raiz-de-bundle-morto");
     // Atomicidade: nem prekey consumida, nem sessão, nem evento.
-    assert!(store.prekey(conta, 3).unwrap().unwrap().consumida_em.is_none());
-    assert!(store.sessao(conta, CONTATO, 98765, Perfil::Legado).unwrap().is_none());
+    assert!(
+        store
+            .prekey(conta, 3)
+            .unwrap()
+            .unwrap()
+            .consumida_em
+            .is_none()
+    );
+    assert!(
+        store
+            .sessao(conta, CONTATO, 98765, Perfil::Legado)
+            .unwrap()
+            .is_none()
+    );
     assert!(store.eventos_recentes(conta, 10).unwrap().is_empty());
 }
 
@@ -121,16 +159,30 @@ fn nascimento_com_prekey_consumida_e_recusado_sem_criar_sessao() {
     replay.device_remoto_id = 11111;
     let erro = store.nascer_sessao(&replay).unwrap_err();
     assert_eq!(erro.codigo(), "kex-prekey-desconhecida");
-    assert!(store.sessao(conta, CONTATO, 11111, Perfil::Legado).unwrap().is_none());
+    assert!(
+        store
+            .sessao(conta, CONTATO, 11111, Perfil::Legado)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
 fn nascimento_duplicado_nao_consome_a_segunda_prekey() {
     let (mut store, conta) = store_populado("nascimento-dup", Perfil::Legado);
     store.nascer_sessao(&nascimento(conta, 7, Some(3))).unwrap();
-    let erro = store.nascer_sessao(&nascimento(conta, 7, Some(4))).unwrap_err();
+    let erro = store
+        .nascer_sessao(&nascimento(conta, 7, Some(4)))
+        .unwrap_err();
     assert!(matches!(erro, ErroStore::SessaoJaExiste), "veio {erro:?}");
-    assert!(store.prekey(conta, 4).unwrap().unwrap().consumida_em.is_none());
+    assert!(
+        store
+            .prekey(conta, 4)
+            .unwrap()
+            .unwrap()
+            .consumida_em
+            .is_none()
+    );
 }
 
 #[test]
@@ -144,12 +196,21 @@ fn spk_aposentada_dentro_da_graca_ainda_nasce() {
 #[test]
 fn spk_aposentada_alem_da_graca_e_divergente() {
     let (mut store, conta) = store_populado("graca-fora", Perfil::Legado);
-    store.aposentar_signed_prekey(7, "2026-01-01T00:00:00Z").unwrap();
+    store
+        .aposentar_signed_prekey(7, "2026-01-01T00:00:00Z")
+        .unwrap();
     let mut pedido = nascimento(conta, 7, Some(1));
     pedido.agora = "2026-02-15T00:00:00Z".to_string(); // 45 dias depois
     let erro = store.nascer_sessao(&pedido).unwrap_err();
     assert_eq!(erro.codigo(), "kex-spk-id-divergente");
-    assert!(store.prekey(conta, 1).unwrap().unwrap().consumida_em.is_none());
+    assert!(
+        store
+            .prekey(conta, 1)
+            .unwrap()
+            .unwrap()
+            .consumida_em
+            .is_none()
+    );
 }
 
 // -- sessões e dispositivos ------------------------------------------
@@ -175,11 +236,20 @@ fn sincronizar_dispositivos_reflete_a_devicelist_vigente() {
         .sincronizar_dispositivos(conta, CONTATO, &[20, 30], T1)
         .unwrap();
     let dispositivos = store.dispositivos_do_contato(conta, CONTATO).unwrap();
-    let ativo = |id: i64| dispositivos.iter().find(|d| d.device_remoto_id == id).unwrap().ativo;
+    let ativo = |id: i64| {
+        dispositivos
+            .iter()
+            .find(|d| d.device_remoto_id == id)
+            .unwrap()
+            .ativo
+    };
     assert!(!ativo(10), "quem saiu da lista desativa");
     assert!(ativo(20));
     assert!(ativo(30));
-    let d20 = dispositivos.iter().find(|d| d.device_remoto_id == 20).unwrap();
+    let d20 = dispositivos
+        .iter()
+        .find(|d| d.device_remoto_id == 20)
+        .unwrap();
     assert_eq!(d20.visto_em, T1);
 }
 
@@ -199,10 +269,15 @@ fn nova_entrega(conta: i64, direcao: Direcao, conteudo: &str) -> NovaEntrega {
 #[test]
 fn entrega_respeita_a_maquina_de_estados() {
     let (mut store, conta) = store_com_conta("entrega-estados");
-    let id = store.enfileirar(&nova_entrega(conta, Direcao::Entrada, "oi")).unwrap();
+    let id = store
+        .enfileirar(&nova_entrega(conta, Direcao::Entrada, "oi"))
+        .unwrap();
     // pendente → confirmada direto é inválida.
     let erro = store.marcar_confirmada(id, T1).unwrap_err();
-    assert!(matches!(erro, ErroStore::TransicaoInvalida { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::TransicaoInvalida { .. }),
+        "veio {erro:?}"
+    );
     store.marcar_entregue(id, T1).unwrap();
     store.marcar_confirmada(id, T2).unwrap();
     let entrega = store.entrega(id).unwrap().unwrap();
@@ -213,22 +288,35 @@ fn entrega_respeita_a_maquina_de_estados() {
     assert!(store.marcar_falha(id).is_err());
     // Id que não existe é erro nomeado.
     let erro = store.marcar_entregue(9999, T1).unwrap_err();
-    assert!(matches!(erro, ErroStore::EntregaInexistente { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::EntregaInexistente { .. }),
+        "veio {erro:?}"
+    );
 }
 
 #[test]
 fn falhar_saidas_pendentes_so_toca_saida_pendente() {
     let (mut store, conta) = store_com_conta("falhar-pendentes");
-    let saida = store.enfileirar(&nova_entrega(conta, Direcao::Saida, "a enviar")).unwrap();
-    let entrada = store.enfileirar(&nova_entrega(conta, Direcao::Entrada, "recebida")).unwrap();
+    let saida = store
+        .enfileirar(&nova_entrega(conta, Direcao::Saida, "a enviar"))
+        .unwrap();
+    let entrada = store
+        .enfileirar(&nova_entrega(conta, Direcao::Entrada, "recebida"))
+        .unwrap();
     let saida_entregue = store
         .enfileirar(&nova_entrega(conta, Direcao::Saida, "já saiu"))
         .unwrap();
     store.marcar_entregue(saida_entregue, T1).unwrap();
     let afetadas = store.falhar_saidas_pendentes(conta).unwrap();
     assert_eq!(afetadas, vec![saida]);
-    assert_eq!(store.entrega(saida).unwrap().unwrap().estado, EstadoEntrega::Falha);
-    assert_eq!(store.entrega(entrada).unwrap().unwrap().estado, EstadoEntrega::Pendente);
+    assert_eq!(
+        store.entrega(saida).unwrap().unwrap().estado,
+        EstadoEntrega::Falha
+    );
+    assert_eq!(
+        store.entrega(entrada).unwrap().unwrap().estado,
+        EstadoEntrega::Pendente
+    );
     let restantes = store.pendentes(conta).unwrap();
     assert_eq!(restantes.len(), 1);
     assert_eq!(restantes[0].id, entrada);
@@ -237,7 +325,9 @@ fn falhar_saidas_pendentes_so_toca_saida_pendente() {
 #[test]
 fn tentativas_somam() {
     let (mut store, conta) = store_com_conta("tentativas");
-    let id = store.enfileirar(&nova_entrega(conta, Direcao::Saida, "x")).unwrap();
+    let id = store
+        .enfileirar(&nova_entrega(conta, Direcao::Saida, "x"))
+        .unwrap();
     store.registrar_tentativa(id).unwrap();
     store.registrar_tentativa(id).unwrap();
     assert_eq!(store.entrega(id).unwrap().unwrap().tentativas, 2);
@@ -280,17 +370,36 @@ fn evento_valida_forma_e_vocabulario() {
     let erro = store
         .registrar_evento(&evento(conta, ResultadoDecifragem::Recusa, None, None))
         .unwrap_err();
-    assert!(matches!(erro, ErroStore::EstagioIncompativel { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::EstagioIncompativel { .. }),
+        "veio {erro:?}"
+    );
     // Ok com estágio: incompatível.
     let erro = store
-        .registrar_evento(&evento(conta, ResultadoDecifragem::Ok, Some("sem-payload"), None))
+        .registrar_evento(&evento(
+            conta,
+            ResultadoDecifragem::Ok,
+            Some("sem-payload"),
+            None,
+        ))
         .unwrap_err();
-    assert!(matches!(erro, ErroStore::EstagioIncompativel { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::EstagioIncompativel { .. }),
+        "veio {erro:?}"
+    );
     // Ok com stanza: incompatível (stanza é só de recusa).
     let erro = store
-        .registrar_evento(&evento(conta, ResultadoDecifragem::Ok, None, Some("<encrypted/>")))
+        .registrar_evento(&evento(
+            conta,
+            ResultadoDecifragem::Ok,
+            None,
+            Some("<encrypted/>"),
+        ))
         .unwrap_err();
-    assert!(matches!(erro, ErroStore::EstagioIncompativel { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::EstagioIncompativel { .. }),
+        "veio {erro:?}"
+    );
     // Estágio fora do vocabulário fechado: desconhecido.
     let erro = store
         .registrar_evento(&evento(
@@ -300,7 +409,10 @@ fn evento_valida_forma_e_vocabulario() {
             None,
         ))
         .unwrap_err();
-    assert!(matches!(erro, ErroStore::EstagioDesconhecido { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::EstagioDesconhecido { .. }),
+        "veio {erro:?}"
+    );
     assert_eq!(erro.codigo(), "estagio-desconhecido");
     // Só o primeiro evento entrou.
     assert_eq!(store.eventos_recentes(conta, 10).unwrap().len(), 1);
@@ -324,13 +436,18 @@ fn nova_sessao_cliente(conta: i64, id: &str, casca: Casca) -> NovaSessaoCliente 
 #[test]
 fn sessao_cliente_ciclo_de_vida() {
     let (mut store, conta) = store_com_conta("sessao-cliente");
-    store.criar_sessao_cliente(&nova_sessao_cliente(conta, "s1", Casca::Lauda)).unwrap();
+    store
+        .criar_sessao_cliente(&nova_sessao_cliente(conta, "s1", Casca::Lauda))
+        .unwrap();
     store
         .criar_sessao_cliente(&nova_sessao_cliente(conta, "s2", Casca::Embutido))
         .unwrap();
 
     // Autenticação busca pelo hash — nunca pelo token.
-    let achada = store.sessao_cliente_por_token_hash("hash-s1").unwrap().unwrap();
+    let achada = store
+        .sessao_cliente_por_token_hash("hash-s1")
+        .unwrap()
+        .unwrap();
     assert_eq!(achada.id, "s1");
     assert_eq!(achada.casca, Casca::Lauda);
     assert_eq!(achada.escopos, vec![Escopo::Leitura, Escopo::Envio]);
@@ -338,15 +455,24 @@ fn sessao_cliente_ciclo_de_vida() {
 
     // Uso toca; renovação estende a mesma sessão.
     store.tocar_sessao_cliente("s1", T1).unwrap();
-    store.renovar_sessao_cliente("s1", "2027-02-01T00:00:00Z").unwrap();
+    store
+        .renovar_sessao_cliente("s1", "2027-02-01T00:00:00Z")
+        .unwrap();
     let s1 = store.sessao_cliente("s1").unwrap().unwrap();
     assert_eq!(s1.ultimo_uso_em, T1);
     assert_eq!(s1.expira_em, "2027-02-01T00:00:00Z");
 
     // Revogar por casca só pega a casca; revogada não renova.
-    assert_eq!(store.revogar_sessoes_da_casca(conta, Casca::Embutido, T2).unwrap(), 1);
+    assert_eq!(
+        store
+            .revogar_sessoes_da_casca(conta, Casca::Embutido, T2)
+            .unwrap(),
+        1
+    );
     assert_eq!(store.listar_sessoes_cliente(conta).unwrap().len(), 2);
-    let erro = store.renovar_sessao_cliente("s2", "2027-03-01T00:00:00Z").unwrap_err();
+    let erro = store
+        .renovar_sessao_cliente("s2", "2027-03-01T00:00:00Z")
+        .unwrap_err();
     assert!(
         matches!(erro, ErroStore::SessaoClienteInexistente { .. }),
         "veio {erro:?}"
@@ -359,13 +485,28 @@ fn sessao_cliente_ciclo_de_vida() {
 #[test]
 fn confianca_padrao_marcacao_e_listagem() {
     let (mut store, conta) = store_com_conta("confianca");
-    assert_eq!(store.confianca_de(conta, CONTATO, 98765).unwrap(), Confianca::Desconhecida);
-    store.marcar_confianca(conta, CONTATO, 98765, Confianca::Verificada, T0).unwrap();
-    store.marcar_confianca(conta, CONTATO, 98766, Confianca::Revogada, T0).unwrap();
-    assert_eq!(store.confianca_de(conta, CONTATO, 98765).unwrap(), Confianca::Verificada);
+    assert_eq!(
+        store.confianca_de(conta, CONTATO, 98765).unwrap(),
+        Confianca::Desconhecida
+    );
+    store
+        .marcar_confianca(conta, CONTATO, 98765, Confianca::Verificada, T0)
+        .unwrap();
+    store
+        .marcar_confianca(conta, CONTATO, 98766, Confianca::Revogada, T0)
+        .unwrap();
+    assert_eq!(
+        store.confianca_de(conta, CONTATO, 98765).unwrap(),
+        Confianca::Verificada
+    );
     // Remarcar muda o estado (a usuária pode desfazer uma verificação).
-    store.marcar_confianca(conta, CONTATO, 98765, Confianca::Desconhecida, T1).unwrap();
-    assert_eq!(store.confianca_de(conta, CONTATO, 98765).unwrap(), Confianca::Desconhecida);
+    store
+        .marcar_confianca(conta, CONTATO, 98765, Confianca::Desconhecida, T1)
+        .unwrap();
+    assert_eq!(
+        store.confianca_de(conta, CONTATO, 98765).unwrap(),
+        Confianca::Desconhecida
+    );
     let lista = store.confiancas_do_contato(conta, CONTATO).unwrap();
     assert_eq!(lista.len(), 2);
 }
@@ -375,9 +516,15 @@ fn leitura_e_marcador_da_conta() {
     let (mut store, conta) = store_com_conta("leitura");
     assert!(store.lida_ate(conta, CONTATO).unwrap().is_none());
     store.marcar_leitura(conta, CONTATO, "msg-42", T0).unwrap();
-    assert_eq!(store.lida_ate(conta, CONTATO).unwrap().as_deref(), Some("msg-42"));
+    assert_eq!(
+        store.lida_ate(conta, CONTATO).unwrap().as_deref(),
+        Some("msg-42")
+    );
     store.marcar_leitura(conta, CONTATO, "msg-43", T1).unwrap();
-    assert_eq!(store.lida_ate(conta, CONTATO).unwrap().as_deref(), Some("msg-43"));
+    assert_eq!(
+        store.lida_ate(conta, CONTATO).unwrap().as_deref(),
+        Some("msg-43")
+    );
 }
 
 // -- faxina -----------------------------------------------------------------
@@ -386,11 +533,12 @@ fn leitura_e_marcador_da_conta() {
 fn faxina_respeita_as_janelas_da_spec() {
     let (mut store, conta) = store_populado("faxina", Perfil::Legado);
     // Prekey 1 consumida há 40 dias; prekey 2 consumida agora.
-    store.nascer_sessao(&NascimentoSessao {
-        agora: "2026-11-16T10:00:00Z".to_string(),
-        ..nascimento(conta, 7, Some(1))
-    })
-    .unwrap();
+    store
+        .nascer_sessao(&NascimentoSessao {
+            agora: "2026-11-16T10:00:00Z".to_string(),
+            ..nascimento(conta, 7, Some(1))
+        })
+        .unwrap();
     let mut outro = nascimento(conta, 7, Some(2));
     outro.device_remoto_id = 98766;
     outro.agora = T3.to_string();
@@ -426,9 +574,13 @@ fn faxina_de_entrega_nunca_toca_pendente() {
             ..nova_entrega(conta, Direcao::Entrada, "antiga entregue")
         })
         .unwrap();
-    store.marcar_entregue(entregue, "2026-11-16T00:01:00Z").unwrap();
+    store
+        .marcar_entregue(entregue, "2026-11-16T00:01:00Z")
+        .unwrap();
     // Entregue recente: fica.
-    let recente = store.enfileirar(&nova_entrega(conta, Direcao::Entrada, "recente")).unwrap();
+    let recente = store
+        .enfileirar(&nova_entrega(conta, Direcao::Entrada, "recente"))
+        .unwrap();
     store.marcar_entregue(recente, T3).unwrap();
 
     let resumo = store.faxina(T3).unwrap();
@@ -456,7 +608,8 @@ fn faxina_de_eventos_mantem_a_maior_das_duas_janelas() {
             )
             .unwrap();
         for _ in 0..10_005 {
-            stmt.execute(rusqlite::params![conta, CONTATO, "2026-01-01T00:00:00Z"]).unwrap();
+            stmt.execute(rusqlite::params![conta, CONTATO, "2026-01-01T00:00:00Z"])
+                .unwrap();
         }
         for _ in 0..3 {
             stmt.execute(rusqlite::params![conta, CONTATO, T3]).unwrap();

@@ -9,8 +9,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sereno::store::tipos::*;
 use sereno::store::Store;
+use sereno::store::tipos::*;
 
 pub const T0: &str = "2026-12-01T10:00:00Z";
 pub const T1: &str = "2026-12-01T10:01:00Z";
@@ -106,7 +106,9 @@ pub fn store_populado(rotulo: &str, perfil: Perfil) -> (Store, i64) {
         .registrar_signed_prekey(&signed_prekey(conta, 7))
         .expect("registrar spk");
     let prekeys: Vec<OneTimePrekey> = (1..=5).map(|id| prekey(conta, id)).collect();
-    store.registrar_prekeys(&prekeys).expect("registrar prekeys");
+    store
+        .registrar_prekeys(&prekeys)
+        .expect("registrar prekeys");
     (store, conta)
 }
 
@@ -144,7 +146,11 @@ pub fn copia_do_fixture(versao: u32) -> PathBuf {
     let origem = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(format!("store-v{versao}.sqlite"));
-    assert!(origem.exists(), "fixture v{versao} não gerado: {}", origem.display());
+    assert!(
+        origem.exists(),
+        "fixture v{versao} não gerado: {}",
+        origem.display()
+    );
     let destino = caminho_store(&format!("fixture-v{versao}"));
     let dir = destino.parent().unwrap();
     fs::create_dir_all(dir).unwrap();

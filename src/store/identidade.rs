@@ -5,11 +5,11 @@
 //! servem só ao módulo OMEMO, neste processo. Nada daqui vai pra
 //! log, pra API ou pra exportação.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
+use super::Store;
 use super::erro::{ErroStore, Resultado};
 use super::tipos::*;
-use super::Store;
 
 impl Store {
     /// Registra a identidade do device. É singleton: a segunda
@@ -180,7 +180,9 @@ impl Store {
                 |r| r.get(0),
             )?;
             if !existe {
-                return Err(ErroStore::ContaInexistente { id: prekey.conta_id });
+                return Err(ErroStore::ContaInexistente {
+                    id: prekey.conta_id,
+                });
             }
             tx.execute(
                 "INSERT INTO one_time_prekeys
@@ -257,7 +259,7 @@ impl Store {
             None => {
                 return Err(ErroStore::Banco {
                     detalhe: "identidade registrada sem signed prekey vigente".to_string(),
-                })
+                });
             }
             Some(s) => s,
         };

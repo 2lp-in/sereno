@@ -4,13 +4,13 @@
 //! `gravar_sessao` é a escrita que o chamador faz antes de entregar
 //! ou de pôr a stanza no fio.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
+use super::Store;
 use super::erro::{ErroStore, Resultado};
-use super::eventos::{inserir_evento, NovoEventoDecifragem};
+use super::eventos::{NovoEventoDecifragem, inserir_evento};
 use super::tempo;
 use super::tipos::*;
-use super::Store;
 
 /// Janela de graça da signed prekey aposentada (store.md §3.2).
 const GRACA_SPK_SEGUNDOS: i64 = 30 * 86_400;
@@ -49,7 +49,7 @@ impl Store {
             None => {
                 return Err(ErroStore::SessaoRaizDeBundleMorto {
                     spk_id: nascimento.spk_id,
-                })
+                });
             }
             Some(Some(aposentada)) => {
                 let aposentada_unix = tempo::iso_para_unix(&aposentada).ok_or_else(|| {
@@ -229,7 +229,11 @@ impl Store {
 
     /// Todas as sessões com um contato — a iteração do fan-out
     /// multi-device (store.md §3.3).
-    pub fn sessoes_do_contato(&self, conta_id: i64, jid_remoto: &str) -> Resultado<Vec<SessaoOmemo>> {
+    pub fn sessoes_do_contato(
+        &self,
+        conta_id: i64,
+        jid_remoto: &str,
+    ) -> Resultado<Vec<SessaoOmemo>> {
         let mut stmt = self.conn.prepare(
             "SELECT device_remoto_id, perfil FROM sessoes
              WHERE conta_id = ?1 AND jid_remoto = ?2 ORDER BY device_remoto_id, perfil",
@@ -283,8 +287,7 @@ impl Store {
                 "UPDATE dispositivos_remotos SET ativo = 0
                  WHERE conta_id = ? AND jid_remoto = ? AND device_remoto_id NOT IN ({marcadores})"
             );
-            let mut valores: Vec<&dyn rusqlite::types::ToSql> =
-                vec![&conta_id, &jid_remoto];
+            let mut valores: Vec<&dyn rusqlite::types::ToSql> = vec![&conta_id, &jid_remoto];
             for device in device_ids {
                 valores.push(device);
             }

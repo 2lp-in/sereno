@@ -58,7 +58,10 @@ fn esquema_final_e_o_da_spec() {
         .map(|t| t.unwrap())
         .collect();
     for esperado in ["entrega_pendentes", "decifragem_eventos_recentes"] {
-        assert!(indices.iter().any(|i| i == esperado), "índice {esperado} ausente");
+        assert!(
+            indices.iter().any(|i| i == esperado),
+            "índice {esperado} ausente"
+        );
     }
 
     // WAL ligado e o DDL com as restrições que são a spec.
@@ -73,7 +76,10 @@ fn esquema_final_e_o_da_spec() {
             |r| r.get(0),
         )
         .unwrap();
-    assert!(ddl.contains("CHECK (id = 1)"), "singleton da identidade fora do DDL: {ddl}");
+    assert!(
+        ddl.contains("CHECK (id = 1)"),
+        "singleton da identidade fora do DDL: {ddl}"
+    );
     let ddl: String = conn
         .query_row(
             "SELECT sql FROM sqlite_master WHERE name = 'entrega'",
@@ -82,13 +88,18 @@ fn esquema_final_e_o_da_spec() {
         )
         .unwrap();
     for estado in ["pendente", "entregue", "confirmada", "falha"] {
-        assert!(ddl.contains(estado), "estado {estado} fora do DDL da entrega");
+        assert!(
+            ddl.contains(estado),
+            "estado {estado} fora do DDL da entrega"
+        );
     }
     // meta nasce com o formato e com quem criou o banco.
     let formato: String = conn
-        .query_row("SELECT valor FROM meta WHERE chave = 'store_formato'", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT valor FROM meta WHERE chave = 'store_formato'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(formato, "1");
     let criador: String = conn
@@ -123,7 +134,10 @@ fn boot_recusa_arquivo_exposto() {
     drop(store);
     fs::set_permissions(&caminho, fs::Permissions::from_mode(0o644)).unwrap();
     let erro = Store::abrir(&caminho).unwrap_err();
-    assert!(matches!(erro, ErroStore::PermissoesExpostas { .. }), "veio {erro:?}");
+    assert!(
+        matches!(erro, ErroStore::PermissoesExpostas { .. }),
+        "veio {erro:?}"
+    );
 }
 
 #[test]
@@ -148,8 +162,11 @@ fn boot_recusa_migracao_adulterada() {
     // nomeia a divergência.
     let caminho = copia_do_fixture(3);
     let conn = Connection::open(&caminho).unwrap();
-    conn.execute("UPDATE _migracoes SET nome = 'adulterado' WHERE versao = 2", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE _migracoes SET nome = 'adulterado' WHERE versao = 2",
+        [],
+    )
+    .unwrap();
     drop(conn);
     let erro = Store::abrir(&caminho).unwrap_err();
     assert!(

@@ -1,10 +1,10 @@
 //! Faxina — a retenção é regra do store, não cron externo
 //! (store.md §8).
 
+use super::Store;
 use super::erro::{ErroStore, Resultado};
 use super::tempo;
 use super::tipos::FaxinaResumo;
-use super::Store;
 
 const DIA: i64 = 86_400;
 

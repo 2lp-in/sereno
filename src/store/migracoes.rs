@@ -115,13 +115,17 @@ pub fn aplicar(conn: &mut Connection, ate: u32) -> Resultado<()> {
     assegurar_controle(conn)?;
     conferir_registradas(conn)?;
     let aplicada = versao_aplicada(conn)?;
-    for migracao in MIGRACOES.iter().filter(|m| m.versao > aplicada && m.versao <= ate) {
+    for migracao in MIGRACOES
+        .iter()
+        .filter(|m| m.versao > aplicada && m.versao <= ate)
+    {
         let tx = conn.transaction()?;
-        tx.execute_batch(migracao.sql).map_err(|e| ErroStore::MigracaoFalhou {
-            versao: migracao.versao,
-            nome: migracao.nome.to_string(),
-            detalhe: e.to_string(),
-        })?;
+        tx.execute_batch(migracao.sql)
+            .map_err(|e| ErroStore::MigracaoFalhou {
+                versao: migracao.versao,
+                nome: migracao.nome.to_string(),
+                detalhe: e.to_string(),
+            })?;
         tx.execute(
             "INSERT INTO _migracoes (versao, nome, aplicada_em)
              VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",

@@ -3,11 +3,11 @@
 //! crash. O vocabulário de estágios é fechado — estágio novo exige
 //! alteração da spec, e este módulo recusa o que não conhece.
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
+use super::Store;
 use super::erro::{ErroStore, Resultado};
 use super::tipos::*;
-use super::Store;
 
 /// O vocabulário fechado de estágios de recusa (store.md §3.5),
 /// fixado pela bancada do lauda#231.

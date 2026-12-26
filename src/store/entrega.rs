@@ -3,11 +3,11 @@
 //! que foi decifrado ou pedido pra cifrar não se perde porque o
 //! cliente não buscou. Conteúdo nunca vai pra log: só id e estado.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
+use super::Store;
 use super::erro::{ErroStore, Resultado};
 use super::tipos::*;
-use super::Store;
 
 /// Pedido de nova linha na fila; nasce `pendente`.
 #[derive(Debug, Clone, PartialEq, Eq)]

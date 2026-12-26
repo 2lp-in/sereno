@@ -12,7 +12,6 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use comum::*;
-use sereno::store::Store;
 
 static CONTADOR: AtomicU32 = AtomicU32::new(0);
 
@@ -33,10 +32,7 @@ fn erro_texto(output: &Output) -> String {
 /// Diretório temporário vazio e exclusivo pra servir de cwd.
 fn diretorio_de_trabalho(rotulo: &str) -> PathBuf {
     let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!(
-        "sereno-bin-{}-{n}-{rotulo}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("sereno-bin-{}-{n}-{rotulo}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     dir
 }

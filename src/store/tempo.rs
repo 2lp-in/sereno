@@ -11,7 +11,13 @@
 /// forma devolve `None` — quem chama decide o erro nomeado.
 pub fn iso_para_unix(texto: &str) -> Option<i64> {
     let b = texto.as_bytes();
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
     let numero = |faixa: std::ops::Range<usize>| -> Option<i64> {
@@ -35,7 +41,12 @@ pub fn iso_para_unix(texto: &str) -> Option<i64> {
     if resto != "Z" && !(resto.starts_with('.') && resto.ends_with('Z') && resto.len() > 2) {
         return None;
     }
-    if !(1..=12).contains(&mes) || !(1..=31).contains(&dia) || hora > 23 || minuto > 59 || segundo > 60 {
+    if !(1..=12).contains(&mes)
+        || !(1..=31).contains(&dia)
+        || hora > 23
+        || minuto > 59
+        || segundo > 60
+    {
         return None;
     }
     let dias = dias_de_civil(ano, mes, dia);
@@ -103,7 +114,10 @@ mod testes {
 
     #[test]
     fn fracao_e_aceita_e_formas_erradas_sao_recusadas() {
-        assert_eq!(iso_para_unix("2026-12-26T17:51:00.123Z"), Some(1_798_307_460));
+        assert_eq!(
+            iso_para_unix("2026-12-26T17:51:00.123Z"),
+            Some(1_798_307_460)
+        );
         assert_eq!(iso_para_unix("2026-12-26 17:51:00Z"), None);
         assert_eq!(iso_para_unix("2026-12-26T17:51:00"), None);
         assert_eq!(iso_para_unix("2026-13-01T00:00:00Z"), None);
@@ -189,7 +203,7 @@ mod testes {
     /// ponto da grade (mutação ph7: aritmética de Hinnant).
     #[test]
     fn varredura_ida_e_volta() {
-        let mut conferir = |dias: i64| {
+        let conferir = |dias: i64| {
             let ts = dias * 86_400 + 45_296; // 12:34:56 do dia
             let texto = unix_para_iso(ts);
             assert_eq!(iso_para_unix(&texto), Some(ts), "dia {dias} ({texto})");
@@ -204,7 +218,9 @@ mod testes {
         }
         // Fronteiras internas do algoritmo: época, ciclo de 400
         // anos (146097 dias) e a troca de era negativa.
-        for dias in [0, -1, 1, 146_097, -146_097, 146_096, -146_096, -719_528, 719_528] {
+        for dias in [
+            0, -1, 1, 146_097, -146_097, 146_096, -146_096, -719_528, 719_528,
+        ] {
             conferir(dias);
         }
     }

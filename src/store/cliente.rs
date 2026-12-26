@@ -3,11 +3,11 @@
 //! (§4.4). São tabelas próprias, uma por feature, por migração
 //! aditiva — a forma é deste ticket, o contrato é a spec da API.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
+use super::Store;
 use super::erro::{ErroStore, Resultado};
 use super::tipos::*;
-use super::Store;
 
 /// Pedido de criação de sessão de cliente; o `id` e o hash do token
 /// são gerados por quem emite (a camada da API), o store só guarda —
@@ -27,7 +27,10 @@ pub struct NovaSessaoCliente {
 /// Escopos como JSON de array de códigos — o formato que a
 /// migração 0006 guarda. Escrito e lido só por este módulo.
 fn escopos_para_texto(escopos: &[Escopo]) -> String {
-    let itens: Vec<String> = escopos.iter().map(|e| format!("\"{}\"", e.codigo())).collect();
+    let itens: Vec<String> = escopos
+        .iter()
+        .map(|e| format!("\"{}\"", e.codigo()))
+        .collect();
     format!("[{}]", itens.join(","))
 }
 
@@ -133,7 +136,10 @@ impl Store {
     /// A sessão pelo hash do token apresentado — a busca da
     /// autenticação de cada chamada. O token em claro nunca é
     /// parâmetro nem retorno: quem chama passa o hash.
-    pub fn sessao_cliente_por_token_hash(&self, token_hash: &str) -> Resultado<Option<SessaoCliente>> {
+    pub fn sessao_cliente_por_token_hash(
+        &self,
+        token_hash: &str,
+    ) -> Resultado<Option<SessaoCliente>> {
         let bruta = self
             .conn
             .query_row(
@@ -209,7 +215,12 @@ impl Store {
     /// Revoga todas as sessões vigentes de uma casca e devolve
     /// quantas eram — a resposta a "o token do embutido vazou"
     /// (api.md §2.5).
-    pub fn revogar_sessoes_da_casca(&mut self, conta_id: i64, casca: Casca, agora: &str) -> Resultado<u32> {
+    pub fn revogar_sessoes_da_casca(
+        &mut self,
+        conta_id: i64,
+        casca: Casca,
+        agora: &str,
+    ) -> Resultado<u32> {
         let n = self.conn.execute(
             "UPDATE sessoes_cliente SET revogada_em = ?1
              WHERE conta_id = ?2 AND casca = ?3 AND revogada_em IS NULL",
@@ -251,7 +262,13 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (conta_id, jid_remoto, device_remoto_id) DO UPDATE SET
                 estado = excluded.estado, atualizada_em = excluded.atualizada_em",
-            params![conta_id, jid_remoto, device_remoto_id, estado.codigo(), agora],
+            params![
+                conta_id,
+                jid_remoto,
+                device_remoto_id,
+                estado.codigo(),
+                agora
+            ],
         )?;
         Ok(())
     }
