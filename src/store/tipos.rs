@@ -108,9 +108,16 @@ pub struct OneTimePrekey {
     pub consumida_em: Option<String>,
 }
 
-/// Material público que compõe o bundle publicado, reunido pelo
-/// store pra quem monta o bundle (o módulo OMEMO). Só material
+/// Material público que compõe o bundle, reunido pelo store pra
+/// quem monta e publica o bundle (o módulo OMEMO). Só material
 /// público — nenhum segredo entra aqui.
+///
+/// `prekeys_publicas` traz **todas** as prekeys, consumidas ou não:
+/// é o que torna o bundle reconstruído uma função pura do material
+/// de chaves do store — idêntico antes e depois do restart e
+/// invariante à marcação de consumo, como a garantia da §6.1 mede.
+/// Quais oferecer na publicação é decisão do módulo OMEMO, que lê o
+/// consumo por `prekey`/`contar_prekeys_disponiveis`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaterialBundle {
     pub device_id: i64,
@@ -120,7 +127,7 @@ pub struct MaterialBundle {
     pub spk_id: i64,
     pub spk_publica: Vec<u8>,
     pub spk_assinatura: Vec<u8>,
-    /// Prekeys disponíveis (não consumidas), em ordem de id.
+    /// Todas as prekeys (id, pública), em ordem de id.
     pub prekeys_publicas: Vec<(i64, Vec<u8>)>,
 }
 

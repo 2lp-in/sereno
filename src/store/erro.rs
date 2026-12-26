@@ -75,9 +75,6 @@ pub enum ErroStore {
     },
     /// Erro do SQLite sem estágio nomeado próprio.
     Banco { detalhe: String },
-    /// Operação ainda não implementada neste ponto do ciclo
-    /// (stub da fase de testes; some quando a operação entra).
-    NaoImplementado { operacao: &'static str },
 }
 
 impl ErroStore {
@@ -106,7 +103,6 @@ impl ErroStore {
             ErroStore::CarimboInvalido { .. } => "carimbo-invalido",
             ErroStore::ValorInvalido { .. } => "valor-invalido",
             ErroStore::Banco { .. } => "banco",
-            ErroStore::NaoImplementado { .. } => "nao-implementado",
         }
     }
 }
@@ -166,9 +162,6 @@ impl fmt::Display for ErroStore {
                 write!(f, "valor inválido em {campo}: {detalhe}")
             }
             ErroStore::Banco { detalhe } => write!(f, "erro do SQLite: {detalhe}"),
-            ErroStore::NaoImplementado { operacao } => {
-                write!(f, "operação ainda não implementada: {operacao}")
-            }
         }
     }
 }

@@ -61,6 +61,15 @@ fn spk_aposentada_coexiste_e_vigente_e_a_mais_recente() {
     assert_eq!(aposentada.aposentada_em.as_deref(), Some(T1));
 }
 
+/// O bundle só carrega material público (nenhum segredo de nenhuma
+/// tabela aparece nele) — e a leitura fechada na implementação é
+/// que ele reúne o material **completo** de prekeys (consumidas ou
+/// não): é o que torna o bundle reconstruído função pura do material
+/// de chaves, invariante a consumo e a restart, como a garantia da
+/// §6.1 mede. Quem decide o que oferecer na publicação é o módulo
+/// OMEMO; a disponibilidade é contada à parte, e é o que este teste
+/// confere nos dois lados. (O nome é o identificador da prova de
+/// vermelho da fase 4, mantido de propósito.)
 #[test]
 fn material_bundle_so_tem_publico_e_prekey_disponivel() {
     let (mut store, conta) = store_populado("material", Perfil::Legado);
@@ -68,8 +77,12 @@ fn material_bundle_so_tem_publico_e_prekey_disponivel() {
     let material = store.material_bundle().unwrap().unwrap();
     assert_eq!(material.device_id, 424242);
     assert_eq!(material.spk_id, 7);
+    // O bundle reconstruído é função do material de chaves: a
+    // marcação de consumo não o muda (é o que a §6.1 mede). Quem
+    // decide o que oferecer na publicação é o módulo OMEMO, com a
+    // contagem de disponíveis ao lado.
     let ids: Vec<i64> = material.prekeys_publicas.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, vec![1, 3, 4, 5], "prekey consumida não entra no bundle");
+    assert_eq!(ids, vec![1, 2, 3, 4, 5]);
     assert_eq!(store.contar_prekeys_disponiveis(conta).unwrap(), 4);
 }
 

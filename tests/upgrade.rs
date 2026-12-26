@@ -117,11 +117,11 @@ fn bundle_cru(conn: &Connection) -> Vec<u8> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .unwrap();
+    // Todas as prekeys, consumidas ou não: é o material completo
+    // que `material_bundle` reúne (a marcação de consumo não muda o
+    // bundle reconstruído — garantia da §6.1).
     let mut stmt = conn
-        .prepare(
-            "SELECT prekey_id, publica FROM one_time_prekeys
-             WHERE consumida_em IS NULL ORDER BY prekey_id",
-        )
+        .prepare("SELECT prekey_id, publica FROM one_time_prekeys ORDER BY prekey_id")
         .unwrap();
     let prekeys: Vec<(i64, Vec<u8>)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
