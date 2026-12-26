@@ -21,3 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Referência de protocolo (#5): `docs/dev/referencia-protocolo.md` —
   stanzas e semântica de PEP, MAM e Stream Management pelo lado do
   cliente/device, a partir do archelon e do Prosody.
+- Spec da API e do modelo de sessão (#14): `docs/dev/api.md` +
+  `docs/openapi.yaml` (OpenAPI 3.1 type-first) — o contrato que o
+  Cochicho consome: sessão de cliente com casca e origem observada,
+  token com escopo por casca, CORS por casca, emissão por troca
+  OIDC, superfície v1 de conversas/mensagens/devices/confiança e
+  erros nomeados.

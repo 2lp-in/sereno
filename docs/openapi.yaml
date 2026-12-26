@@ -1,0 +1,888 @@
+openapi: 3.1.0
+info:
+  title: Sereno — API do bouncer XMPP
+  version: 1.0.0
+  summary: O contrato que o Cochicho consome (sereno#14).
+  description: |
+    API HTTP+JSON com eventos SSE do Sereno, o bouncer XMPP
+    monousuária: o device OMEMO mora no servidor e as cascas do
+    Cochicho (aba do Lauda, autônomo, embutido) falam com ele por
+    sessões de cliente com token de escopo por casca.
+    Spec permanente: docs/dev/api.md — a semântica (ciclo de vida da
+    sessão, fronteira de segredo, erros nomeados) vive lá; este
+    arquivo é a fonte type-first dos tipos (GOSPLAN §6).
+  license:
+    name: GPL-3.0-or-later
+servers:
+  - url: /sereno
+    description: >-
+      Prefixo de deploy do serviço (configuração de implantação; os
+      caminhos abaixo são relativos a ele).
+security:
+  - tokenSessao: []
+tags:
+  - name: sessoes
+    description: Emissão, listagem, renovação e revogação de sessões de cliente.
+  - name: dispositivo
+    description: Estado do device do Sereno e dos devices da conta.
+  - name: conversas
+    description: Conversas, mensagens, histórico (MAM), envio com fan-out e leitura.
+  - name: eventos
+    description: Fluxo SSE de eventos da sessão.
+  - name: confianca
+    description: Devices de contatos, fingerprints e confiança OMEMO.
+  - name: salas
+    description: Bookmarks de salas (leitura, v1).
+paths:
+  /v1/sessoes:
+    post:
+      tags: [sessoes]
+      operationId: emitirSessao
+      summary: Emite uma sessão de cliente pela troca de um token OIDC.
+      description: |
+        Única porta de emissão (api.md §3): valida o token OIDC
+        contra o emissor configurado, confere o `sub` da conta,
+        observa a origem do pedido e corta os escopos pelo teto da
+        casca. O token da sessão é devolvido uma única vez; o Sereno
+        guarda só o hash.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmissaoPedido'
+      responses:
+        '201':
+          description: Sessão emitida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessaoCriada'
+        '401':
+          $ref: '#/components/responses/CredencialRecusada'
+        '403':
+          $ref: '#/components/responses/EmissaoRecusada'
+        '503':
+          $ref: '#/components/responses/EmissaoNaoConfigurada'
+    get:
+      tags: [sessoes]
+      operationId: listarSessoes
+      summary: Lista os registros de sessão de cliente (sem token nem hash).
+      responses:
+        '200':
+          description: Sessões conhecidas, vigentes e revogadas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessaoResumo'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+    delete:
+      tags: [sessoes]
+      operationId: revogarSessoesPorCasca
+      summary: Revoga todas as sessões de uma casca de uma vez.
+      parameters:
+        - name: casca
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Casca'
+      responses:
+        '204':
+          description: Sessões da casca revogadas.
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/sessoes/atual/renovar:
+    post:
+      tags: [sessoes]
+      operationId: renovarSessaoAtual
+      summary: Estende a expiração da sessão do token apresentado.
+      description: >-
+        Não muda escopo, casca nem origem (api.md §2.5): mudar
+        qualquer um deles é emitir sessão nova.
+      responses:
+        '200':
+          description: Sessão renovada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessaoRenovada'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+  /v1/sessoes/{sessao_id}:
+    delete:
+      tags: [sessoes]
+      operationId: revogarSessao
+      summary: Revoga uma sessão (a própria, ou outra com escopo `sessoes`).
+      parameters:
+        - name: sessao_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Sessão revogada.
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+        '404':
+          $ref: '#/components/responses/SessaoInexistente'
+  /v1/dispositivo:
+    get:
+      tags: [dispositivo]
+      operationId: estadoDispositivo
+      summary: Estado do device do Sereno (o bouncer).
+      responses:
+        '200':
+          description: Estado atual do device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispositivo'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/dispositivos:
+    get:
+      tags: [dispositivo]
+      operationId: listarDispositivosDaConta
+      summary: Os devices da conta (o do Sereno marcado, os demais dela).
+      responses:
+        '200':
+          description: Devices conhecidos da conta, do cache de devicelist.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DispositivoProprio'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/conversas:
+    get:
+      tags: [conversas]
+      operationId: listarConversas
+      summary: Lista as conversas 1:1 com última mensagem, não lidas e presença do par.
+      responses:
+        '200':
+          description: Conversas, da mais recente pra mais antiga.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Conversa'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/conversas/{jid}/mensagens:
+    parameters:
+      - name: jid
+        in: path
+        required: true
+        description: Bare JID do par.
+        schema:
+          type: string
+    get:
+      tags: [conversas]
+      operationId: listarMensagens
+      summary: Mensagens da conversa, da mais recente pra trás, por cursor.
+      description: |
+        Recentes vêm da fila de entrega do Sereno; antigas, do MAM
+        consultado pelo device (api.md §4.4). Mensagem cifrada pra
+        outro device, ou recusada na decifragem, volta com
+        `texto: null` e `ilegivel.estagio` — estado próprio, nunca
+        ausência.
+      parameters:
+        - name: antes_de
+          in: query
+          required: false
+          description: 'Cursor (`id` de uma mensagem): devolve as anteriores a ele.'
+          schema:
+            type: string
+        - name: limite
+          in: query
+          required: false
+          description: Tamanho da página (padrão 50, teto 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Uma página de mensagens.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginaMensagens'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+        '404':
+          $ref: '#/components/responses/ConversaInexistente'
+    post:
+      tags: [conversas]
+      operationId: enviarMensagem
+      summary: Envia texto pra conversa; o Sereno cifra com fan-out multi-device.
+      description: |
+        Assíncrono por desenho (api.md §4.5): valida, grava a
+        intenção e responde 202 com a mensagem `pendente`. O
+        desfecho (estado final e cobertura do fan-out) chega pelo
+        evento `mensagem.estado`. Sereno desconectado do Prosody
+        não é erro: a mensagem espera em `pendente`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvioPedido'
+      responses:
+        '202':
+          description: Mensagem aceita e enfileirada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mensagem'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+        '404':
+          $ref: '#/components/responses/ConversaInexistente'
+        '422':
+          $ref: '#/components/responses/EnvioInvalido'
+  /v1/conversas/{jid}/leitura:
+    parameters:
+      - name: jid
+        in: path
+        required: true
+        description: Bare JID do par.
+        schema:
+          type: string
+    post:
+      tags: [conversas]
+      operationId: marcarLida
+      summary: Marca a conversa lida até a mensagem indicada (estado da conta, não da sessão).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ate_id]
+              additionalProperties: false
+              properties:
+                ate_id:
+                  type: string
+                  description: '`id` da última mensagem lida.'
+      responses:
+        '204':
+          description: Marcador de leitura atualizado.
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+        '404':
+          $ref: '#/components/responses/ConversaInexistente'
+  /v1/mensagens/{mensagem_id}/confirmacao:
+    parameters:
+      - name: mensagem_id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [conversas]
+      operationId: confirmarMensagem
+      summary: A casca confirma que processou/exibiu a mensagem (entregue → confirmada).
+      responses:
+        '204':
+          description: Confirmação registrada.
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/eventos:
+    get:
+      tags: [eventos]
+      operationId: fluxoEventos
+      summary: Fluxo SSE de eventos da sessão (api.md §4.7).
+      description: |
+        Reconexão com `Last-Event-ID`: o Sereno reentrega os
+        eventos depois do cursor; cursor fora da retenção abre o
+        fluxo com o evento `sincronizacao.necessaria`. Cada evento
+        SSE carrega `id`, `event` (o tipo) e `data` (o objeto
+        Evento serializado).
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Fluxo de eventos aberto.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/Evento'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/contatos/{jid}:
+    parameters:
+      - name: jid
+        in: path
+        required: true
+        description: Bare JID do contato.
+        schema:
+          type: string
+    get:
+      tags: [confianca]
+      operationId: lerContato
+      summary: O contato e a presença básica dele.
+      responses:
+        '200':
+          description: Contato e presença.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contato'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/contatos/{jid}/dispositivos:
+    parameters:
+      - name: jid
+        in: path
+        required: true
+        description: Bare JID do contato.
+        schema:
+          type: string
+    get:
+      tags: [confianca]
+      operationId: listarDispositivosDoContato
+      summary: Devices conhecidos do contato, com fingerprint e confiança.
+      responses:
+        '200':
+          description: Devices do contato.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DispositivoContato'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+  /v1/contatos/{jid}/dispositivos/{device_id}/confianca:
+    parameters:
+      - name: jid
+        in: path
+        required: true
+        description: Bare JID do contato.
+        schema:
+          type: string
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      tags: [confianca]
+      operationId: marcarConfianca
+      summary: Marca a confiança de um device (revogar exclui do fan-out).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              additionalProperties: false
+              properties:
+                estado:
+                  $ref: '#/components/schemas/Confianca'
+      responses:
+        '200':
+          description: Device com a confiança atualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispositivoContato'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+        '404':
+          $ref: '#/components/responses/DispositivoInexistente'
+        '422':
+          $ref: '#/components/responses/ConfiancaInvalida'
+  /v1/salas:
+    get:
+      tags: [salas]
+      operationId: listarSalas
+      summary: Bookmarks de salas da conta (XEP-0402) — leitura, na v1.
+      responses:
+        '200':
+          description: Salas marcadas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Sala'
+        '401':
+          $ref: '#/components/responses/SessaoInvalida'
+        '403':
+          $ref: '#/components/responses/EscopoInsuficiente'
+components:
+  securitySchemes:
+    tokenSessao:
+      type: http
+      scheme: bearer
+      description: >-
+        Token opaco da sessão de cliente, devolvido uma única vez
+        na emissão; o Sereno guarda só o SHA-256 (api.md §2.3).
+  parameters:
+    Origem:
+      name: Origin
+      in: header
+      required: true
+      description: >-
+        Origem observada pelo servidor: é dela que saem a camada
+        CORS e o vínculo (casca, origem) da sessão (api.md §2.6).
+      schema:
+        type: string
+        format: uri
+  responses:
+    CredencialRecusada:
+      description: Token OIDC inválido (assinatura, iss, aud ou exp).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro:
+              codigo: credencial-recusada
+              mensagem: token OIDC recusado
+    EmissaoRecusada:
+      description: Conta divergente ou origem fora da lista da casca.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+    EmissaoNaoConfigurada:
+      description: O serviço não tem emissor OIDC configurado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro:
+              codigo: emissao-nao-configurada
+              mensagem: emissor OIDC não configurado
+    SessaoInvalida:
+      description: Token de sessão ausente, expirado ou revogado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro:
+              codigo: sessao-invalida
+              mensagem: sessão inválida
+    EscopoInsuficiente:
+      description: A operação exige escopo que o token não tem.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro:
+              codigo: token-escopo-insuficiente
+              mensagem: falta o escopo confianca
+              escopo_faltante: confianca
+    SessaoInexistente:
+      description: Sessão não encontrada.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+    ConversaInexistente:
+      description: Conversa não encontrada.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+    DispositivoInexistente:
+      description: Device não encontrado praquele contato.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+    EnvioInvalido:
+      description: Texto vazio (`mensagem-vazia`) ou acima de 64 KiB (`mensagem-muito-grande`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+    ConfiancaInvalida:
+      description: Estado de confiança fora do vocabulário.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+  schemas:
+    Casca:
+      type: string
+      enum: [lauda, autonomo, embutido]
+      description: A casca do Cochicho que abriu a sessão.
+    Escopo:
+      type: string
+      enum: [leitura, envio, confianca, sessoes]
+    EmissaoPedido:
+      type: object
+      required: [casca, token_oidc]
+      additionalProperties: false
+      properties:
+        casca:
+          $ref: '#/components/schemas/Casca'
+        token_oidc:
+          type: string
+          description: ID token do emissor configurado (Authelia/SSO do Lauda).
+        escopos:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Escopo'
+          description: >-
+            Escopos pedidos; a resposta devolve os efetivos
+            (pedido ∩ teto da casca, api.md §2.4).
+    SessaoCriada:
+      type: object
+      required: [sessao_id, token, casca, origem, escopos, criada_em, expira_em]
+      additionalProperties: false
+      properties:
+        sessao_id:
+          type: string
+        token:
+          type: string
+          description: Apresentado uma única vez; o Sereno guarda só o hash.
+        casca:
+          $ref: '#/components/schemas/Casca'
+        origem:
+          type: string
+          format: uri
+        escopos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Escopo'
+        criada_em:
+          type: string
+          format: date-time
+        expira_em:
+          type: string
+          format: date-time
+    SessaoRenovada:
+      type: object
+      required: [sessao_id, expira_em]
+      additionalProperties: false
+      properties:
+        sessao_id:
+          type: string
+        expira_em:
+          type: string
+          format: date-time
+    SessaoResumo:
+      type: object
+      required: [id, casca, origem, escopos, criada_em, expira_em]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        casca:
+          $ref: '#/components/schemas/Casca'
+        origem:
+          type: string
+          format: uri
+        escopos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Escopo'
+        criada_em:
+          type: string
+          format: date-time
+        ultimo_uso_em:
+          type: [string, 'null']
+          format: date-time
+        expira_em:
+          type: string
+          format: date-time
+        revogada_em:
+          type: [string, 'null']
+          format: date-time
+    Dispositivo:
+      type: object
+      required: [device_id, perfil, fingerprint, conectado, bundle_integro]
+      additionalProperties: false
+      properties:
+        device_id:
+          type: integer
+          description: O id OMEMO do device do Sereno.
+        perfil:
+          type: string
+          enum: [legado]
+          description: A v1 é OMEMO legado; OMEMO 2 é camada posterior (api.md §8).
+        fingerprint:
+          $ref: '#/components/schemas/Fingerprint'
+        conectado:
+          type: boolean
+          description: A sessão XMPP do device está de pé no Prosody.
+        conectado_desde:
+          type: [string, 'null']
+          format: date-time
+        bundle_integro:
+          type: boolean
+          description: >-
+            A checagem de boot do store (bundle reconstruído confere
+            com o publicado) passou; nunca expõe estado cru.
+    DispositivoProprio:
+      type: object
+      required: [device_id, sereno, fingerprint, ativo]
+      additionalProperties: false
+      properties:
+        device_id:
+          type: integer
+        sereno:
+          type: boolean
+          description: '`true` só pro device do próprio Sereno.'
+        fingerprint:
+          $ref: '#/components/schemas/Fingerprint'
+        ativo:
+          type: boolean
+          description: Consta da devicelist vigente da conta.
+    Fingerprint:
+      type: string
+      pattern: '^([0-9a-f]{8} ){7}[0-9a-f]{8}$'
+      description: >-
+        Chave de identidade em hex minúsculo, 8 grupos de 8 separados
+        por espaço — a forma de comparação humana, idêntica à do
+        modo direto do Cochicho (api.md §4.8).
+    Confianca:
+      type: string
+      enum: [desconhecida, verificada, revogada]
+    DispositivoContato:
+      type: object
+      required: [device_id, fingerprint, confianca, ativo]
+      additionalProperties: false
+      properties:
+        device_id:
+          type: integer
+        fingerprint:
+          $ref: '#/components/schemas/Fingerprint'
+        confianca:
+          $ref: '#/components/schemas/Confianca'
+        ativo:
+          type: boolean
+          description: Consta da devicelist vigente do contato.
+    Presenca:
+      type: object
+      required: [estado]
+      additionalProperties: false
+      properties:
+        estado:
+          type: string
+          enum: [disponivel, ausente, ocupado, nao-perturbe, indisponivel, desconhecida]
+        texto:
+          type: [string, 'null']
+    Contato:
+      type: object
+      required: [jid, presenca]
+      additionalProperties: false
+      properties:
+        jid:
+          type: string
+        presenca:
+          $ref: '#/components/schemas/Presenca'
+    Conversa:
+      type: object
+      required: [jid, nao_lidas, presenca]
+      additionalProperties: false
+      properties:
+        jid:
+          type: string
+          description: Bare JID do par.
+        ultima_mensagem:
+          description: Resumo da última mensagem (a Mensagem mais recente), ou null se a conversa está vazia.
+          anyOf:
+            - $ref: '#/components/schemas/Mensagem'
+            - type: 'null'
+        nao_lidas:
+          type: integer
+          minimum: 0
+        presenca:
+          $ref: '#/components/schemas/Presenca'
+    Mensagem:
+      type: object
+      required: [id, conversa_jid, direcao, texto, ilegivel, enviada_em]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Identificador da API e cursor de paginação (opaco).
+        conversa_jid:
+          type: string
+        direcao:
+          type: string
+          enum: [entrada, saida]
+        texto:
+          type: [string, 'null']
+          description: O texto em claro; `null` sse `ilegivel` está preenchido.
+        ilegivel:
+          type: [object, 'null']
+          description: Mensagem cifrada pra outro device ou recusada na decifragem.
+          properties:
+            estagio:
+              type: string
+              description: Estágio nomeado do store (sereno#3 §3.5).
+          required: [estagio]
+          additionalProperties: false
+        estado:
+          type: [string, 'null']
+          enum: [pendente, entregue, confirmada, falha, null]
+          description: Só saída (api.md §4.5); `null` na entrada.
+        enviada_em:
+          type: string
+          format: date-time
+        arquivo_id:
+          type: [string, 'null']
+          description: O stanza-id de arquivo (XEP-0359), chave de deduplicação.
+    PaginaMensagens:
+      type: object
+      required: [mensagens, tem_mais]
+      additionalProperties: false
+      properties:
+        mensagens:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mensagem'
+        tem_mais:
+          type: boolean
+          description: Há página mais antiga depois desta.
+    EnvioPedido:
+      type: object
+      required: [texto]
+      additionalProperties: false
+      properties:
+        texto:
+          type: string
+          minLength: 1
+          description: Até 64 KiB em UTF-8 (acima disso, `mensagem-muito-grande`).
+    Cobertura:
+      type: object
+      required: [cobertos, sem_sessao, revogados]
+      additionalProperties: false
+      properties:
+        cobertos:
+          type: array
+          items:
+            type: integer
+          description: Device ids que receberam sessão no fan-out.
+        sem_sessao:
+          type: array
+          items:
+            type: integer
+          description: Devices da devicelist sem sessão viva — reportados, nunca pulados em silêncio.
+        revogados:
+          type: array
+          items:
+            type: integer
+          description: Devices fora do fan-out por confiança revogada.
+    Evento:
+      type: object
+      required: [id, tipo, dados]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Cursor do fluxo (o `Last-Event-ID` da reconexão).
+        tipo:
+          type: string
+          enum:
+            - mensagem.nova
+            - mensagem.estado
+            - presenca.mudanca
+            - dispositivos.mudanca
+            - confianca.mudanca
+            - sereno.conexao
+            - sincronizacao.necessaria
+        dados:
+          type: object
+          description: >-
+            Forma por tipo em api.md §4.7: `mensagem.nova` carrega
+            uma Mensagem; `mensagem.estado`, id + estado +
+            Cobertura; os demais, os campos nomeados lá.
+    Sala:
+      type: object
+      required: [jid, autojoin]
+      additionalProperties: false
+      properties:
+        jid:
+          type: string
+          description: JID da sala (bookmark XEP-0402).
+        nome:
+          type: [string, 'null']
+        autojoin:
+          type: boolean
+    Erro:
+      type: object
+      required: [erro]
+      additionalProperties: false
+      properties:
+        erro:
+          type: object
+          required: [codigo, mensagem]
+          additionalProperties: false
+          properties:
+            codigo:
+              type: string
+              enum:
+                - credencial-recusada
+                - sessao-invalida
+                - conta-divergente
+                - origem-nao-permitida
+                - origem-divergente
+                - token-escopo-insuficiente
+                - sessao-inexistente
+                - conversa-inexistente
+                - dispositivo-inexistente
+                - mensagem-vazia
+                - mensagem-muito-grande
+                - confianca-invalida
+                - emissao-nao-configurada
+            mensagem:
+              type: string
+            escopo_faltante:
+              type: [string, 'null']
+              description: Só em `token-escopo-insuficiente`.
