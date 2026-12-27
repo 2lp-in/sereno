@@ -201,6 +201,7 @@ exige alteração deste documento:
 | `sm-recusado` | `<failed/>` ao `<enable/>` |
 | `ack-alem-do-enviado` | `<a h>` além do total de stanzas enviadas |
 | `stanza-invalida` | Elemento que não é stanza nem nonza conhecida no contexto |
+| `jid-invalido` | O JID da conta na configuração não é um bare JID válido |
 | `conta-inexistente-no-store` | O boot não achou a conta do device no store |
 | `store` | Um erro do store atravessou a cola (código dele preservado) |
 
