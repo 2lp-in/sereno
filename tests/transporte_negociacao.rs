@@ -388,7 +388,11 @@ fn retomada_recusada_cai_pro_bind_na_mesma_conexao() {
 fn evento_fora_de_hora_e_stanza_invalida() {
     let mut palco = Palco::novo(PoliticaTls::Exigir, PoliticaSm::Exigir);
     let _ = palco.neg.iniciar().expect("iniciar");
-    // Um elemento antes da abertura do stream não faz sentido.
+    // Uma stanza dentro do stream, antes das features, não faz
+    // sentido nesta fase.
+    let _ = palco.alimentar(
+        "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='exemplo.org' id='s0' version='1.0'>",
+    );
     let eventos = palco
         .leitor
         .alimentar(b"<presence/>")

@@ -119,7 +119,7 @@ pub struct Negociacao {
     fase: Fase,
     tls_feito: bool,
     sasl_feito: bool,
-    mecanismo: Option<Box<dyn Mechanism>>,
+    mecanismo: Option<Box<dyn Mechanism + Send>>,
     /// Retomada pedida pelo serviço: (previd, h de recebidas,
     /// jid completo da sessão anterior — o `<resumed/>` não o
     /// carrega; quem o conhece é quem segurou a sessão).
@@ -153,22 +153,374 @@ impl Negociacao {
 
     /// A primeira ação: abrir o stream.
     pub fn iniciar(&mut self) -> Resultado<Vec<Acao>> {
-        Err(ErroTransporte::NaoImplementado {
-            operacao: "negociacao.iniciar",
-        })
+        if self.fase != Fase::Inicio {
+            return Err(ErroTransporte::StanzaInvalida {
+                detalhe: "a negociação já começou".to_string(),
+            });
+        }
+        self.fase = Fase::AguardandoFeatures;
+        Ok(vec![Acao::EnviarAbertura])
     }
 
     /// Consome um evento de quadro e devolve as ações.
-    pub fn ao_evento(&mut self, _evento: &EventoQuadro) -> Resultado<Vec<Acao>> {
-        Err(ErroTransporte::NaoImplementado {
-            operacao: "negociacao.ao_evento",
-        })
+    pub fn ao_evento(&mut self, evento: &EventoQuadro) -> Resultado<Vec<Acao>> {
+        match evento {
+            EventoQuadro::AberturaStream { .. } => {
+                if self.fase == Fase::AguardandoFeatures {
+                    Ok(Vec::new())
+                } else {
+                    Err(ErroTransporte::StanzaInvalida {
+                        detalhe: format!(
+                            "abertura de stream fora de hora (fase {:?})",
+                            self.fase
+                        ),
+                    })
+                }
+            }
+            EventoQuadro::FechoStream => Err(ErroTransporte::ConexaoEncerrada),
+            EventoQuadro::Elemento(elemento) => self.ao_elemento(elemento),
+        }
     }
 
     /// A casca fez o upgrade TLS: o stream recomeça.
     pub fn ao_tls_estabelecido(&mut self) -> Resultado<Vec<Acao>> {
-        Err(ErroTransporte::NaoImplementado {
-            operacao: "negociacao.ao_tls_estabelecido",
+        self.tls_feito = true;
+        self.fase = Fase::AguardandoFeatures;
+        Ok(vec![Acao::EnviarAbertura])
+    }
+
+    fn ao_elemento(&mut self, elemento: &Element) -> Resultado<Vec<Acao>> {
+        match self.fase {
+            Fase::AguardandoFeatures => {
+                if elemento.name() == "features" {
+                    self.ao_features(elemento)
+                } else {
+                    Err(ErroTransporte::StanzaInvalida {
+                        detalhe: format!(
+                            "esperava <stream:features>, veio <{}>",
+                            elemento.name()
+                        ),
+                    })
+                }
+            }
+            Fase::AguardandoProceed => {
+                if elemento.is("proceed", NS_TLS) {
+                    Ok(vec![Acao::IniciarTls])
+                } else if elemento.is("failure", NS_TLS) {
+                    Err(ErroTransporte::TlsRecusado {
+                        detalhe: "o servidor recusou o STARTTLS".to_string(),
+                    })
+                } else {
+                    Err(ErroTransporte::StanzaInvalida {
+                        detalhe: format!(
+                            "esperava <proceed/> de TLS, veio <{}>",
+                            elemento.name()
+                        ),
+                    })
+                }
+            }
+            Fase::AguardandoSasl => self.ao_sasl(elemento),
+            Fase::AguardandoBind => self.ao_bind(elemento),
+            Fase::AguardandoEnable => {
+                if elemento.is("enabled", NS_SM) {
+                    let previd = elemento
+                        .attr("id")
+                        .ok_or_else(|| ErroTransporte::StanzaInvalida {
+                            detalhe: "<enabled/> sem id de sessão".to_string(),
+                        })?
+                        .to_string();
+                    let max = elemento.attr("max").and_then(|m| m.parse::<u32>().ok());
+                    self.fase = Fase::Pronta;
+                    Ok(vec![Acao::Pronta(InfoSessao {
+                        jid_completo: self.jid_completo.clone().unwrap_or_default(),
+                        sm: Some(InfoSm {
+                            previd,
+                            max_retomada: max,
+                        }),
+                        retomada_h: None,
+                        tls: self.tls_feito,
+                    })])
+                } else if elemento.is("failed", NS_SM) {
+                    Err(ErroTransporte::SmRecusado)
+                } else {
+                    Err(ErroTransporte::StanzaInvalida {
+                        detalhe: format!(
+                            "esperava <enabled/> de SM, veio <{}>",
+                            elemento.name()
+                        ),
+                    })
+                }
+            }
+            Fase::AguardandoResume => {
+                if elemento.is("resumed", NS_SM) {
+                    let h = elemento
+                        .attr("h")
+                        .and_then(|h| h.parse::<u32>().ok())
+                        .ok_or_else(|| ErroTransporte::StanzaInvalida {
+                            detalhe: "<resumed/> sem h válido".to_string(),
+                        })?;
+                    let (previd, _h, jid) = self
+                        .retomada
+                        .take()
+                        .expect("a fase de resume guarda a retomada");
+                    self.fase = Fase::Pronta;
+                    Ok(vec![Acao::Pronta(InfoSessao {
+                        jid_completo: jid,
+                        sm: Some(InfoSm {
+                            previd,
+                            max_retomada: None,
+                        }),
+                        retomada_h: Some(h),
+                        tls: self.tls_feito,
+                    })])
+                } else if elemento.is("failed", NS_SM) {
+                    // A sessão antiga acabou: a perda é declarada
+                    // (a casca reconcilia a fila) e a negociação
+                    // segue pro bind **desta** features.
+                    self.retomada = None;
+                    if self.bind_oferecido {
+                        self.enviar_bind()
+                    } else {
+                        Err(ErroTransporte::StanzaInvalida {
+                            detalhe: "resume recusado e a features não oferecia bind"
+                                .to_string(),
+                        })
+                    }
+                } else {
+                    Err(ErroTransporte::StanzaInvalida {
+                        detalhe: format!(
+                            "esperava <resumed/> ou <failed/>, veio <{}>",
+                            elemento.name()
+                        ),
+                    })
+                }
+            }
+            Fase::Inicio | Fase::Pronta => Err(ErroTransporte::StanzaInvalida {
+                detalhe: format!(
+                    "elemento <{}> fora da negociação (fase {:?})",
+                    elemento.name(),
+                    self.fase
+                ),
+            }),
+        }
+    }
+
+    /// Uma features chegou: decide o próximo passo na ordem
+    /// TLS → SASL → resume/bind (transporte.md §3).
+    fn ao_features(&mut self, features: &Element) -> Resultado<Vec<Acao>> {
+        let starttls = features.get_child("starttls", NS_TLS).is_some();
+        let bind = features.get_child("bind", NS_BIND).is_some();
+        let sm = features.get_child("sm", NS_SM).is_some();
+
+        if !self.tls_feito {
+            if starttls && self.config.politica_tls == PoliticaTls::Exigir {
+                self.fase = Fase::AguardandoProceed;
+                return Ok(vec![Acao::Enviar(Element::bare("starttls", NS_TLS))]);
+            }
+            if !starttls && self.config.politica_tls == PoliticaTls::Exigir {
+                return Err(ErroTransporte::TlsNaoOferecido);
+            }
+            // PermitirClaro: o claro é o declarado — com ou sem
+            // oferta, nenhum starttls sai daqui.
+        }
+
+        if !self.sasl_feito {
+            let mecanismos = features
+                .get_child("mechanisms", NS_SASL)
+                .ok_or_else(|| ErroTransporte::SaslSemMecanismoAceitavel {
+                    oferecidos: Vec::new(),
+                })?;
+            let oferecidos: Vec<String> = mecanismos
+                .children()
+                .filter(|c| c.is("mechanism", NS_SASL))
+                .map(|c| c.text())
+                .collect();
+            let (nome, mut mecanismo) = escolher_scram(&oferecidos, &self.config)?;
+            let inicial = mecanismo.initial();
+            self.mecanismo = Some(mecanismo);
+            self.fase = Fase::AguardandoSasl;
+            let mut auth = Element::builder("auth", NS_SASL)
+                .attr(rxml::xml_ncname!("mechanism").to_owned(), nome)
+                .build();
+            if !inicial.is_empty() {
+                auth.append_text(codificar(&inicial));
+            }
+            return Ok(vec![Acao::Enviar(auth)]);
+        }
+
+        // Pós-SASL: guarda o que esta features oferece (um
+        // <failed/> de resume cai pro bind dela) e decide.
+        self.bind_oferecido = bind;
+        self.sm_oferecido = sm;
+        if let Some((previd, h, _jid)) = self.retomada.clone() {
+            let resume = Element::builder("resume", NS_SM)
+                .attr(rxml::xml_ncname!("h").to_owned(), h.to_string())
+                .attr(rxml::xml_ncname!("previd").to_owned(), previd)
+                .build();
+            self.fase = Fase::AguardandoResume;
+            return Ok(vec![Acao::Enviar(resume)]);
+        }
+        if bind {
+            return self.enviar_bind();
+        }
+        Err(ErroTransporte::StanzaInvalida {
+            detalhe: "features pós-SASL sem bind e sem retomada".to_string(),
+        })
+    }
+
+    /// Um elemento SASL chegou (challenge, success ou failure).
+    fn ao_sasl(&mut self, elemento: &Element) -> Resultado<Vec<Acao>> {
+        if elemento.is("challenge", NS_SASL) {
+            let mecanismo = self
+                .mecanismo
+                .as_mut()
+                .expect("a fase de SASL guarda o mecanismo");
+            let desafio = decodificar(&elemento.text())?;
+            let resposta = mecanismo.response(&desafio).map_err(|_| {
+                ErroTransporte::SaslDivergente
+            })?;
+            let mut el = Element::bare("response", NS_SASL);
+            if !resposta.is_empty() {
+                el.append_text(codificar(&resposta));
+            }
+            Ok(vec![Acao::Enviar(el)])
+        } else if elemento.is("success", NS_SASL) {
+            let mecanismo = self
+                .mecanismo
+                .as_mut()
+                .expect("a fase de SASL guarda o mecanismo");
+            let dados = decodificar(&elemento.text())?;
+            // A crate confere a assinatura do servidor: success
+            // com prova errada é divergência, não sessão.
+            mecanismo
+                .success(&dados)
+                .map_err(|_| ErroTransporte::SaslDivergente)?;
+            self.sasl_feito = true;
+            self.mecanismo = None;
+            self.fase = Fase::AguardandoFeatures;
+            Ok(vec![Acao::EnviarAbertura])
+        } else if elemento.is("failure", NS_SASL) {
+            let condicao = elemento
+                .children()
+                .next()
+                .map(|c| c.name().to_string())
+                .unwrap_or_else(|| "failure".to_string());
+            Err(ErroTransporte::SaslRecusado { condicao })
+        } else {
+            Err(ErroTransporte::StanzaInvalida {
+                detalhe: format!(
+                    "esperava elemento SASL, veio <{}>",
+                    elemento.name()
+                ),
+            })
+        }
+    }
+
+    /// O IQ de bind que pede o resource do device.
+    fn enviar_bind(&mut self) -> Resultado<Vec<Acao>> {
+        let bind = Element::builder("bind", NS_BIND)
+            .append(
+                Element::builder("resource", NS_BIND)
+                    .append(self.config.recurso.clone())
+                    .build(),
+            )
+            .build();
+        let iq = Element::builder("iq", "jabber:client")
+            .attr(rxml::xml_ncname!("type").to_owned(), "set")
+            .attr(
+                rxml::xml_ncname!("id").to_owned(),
+                self.id_bind.clone(),
+            )
+            .append(bind)
+            .build();
+        self.fase = Fase::AguardandoBind;
+        Ok(vec![Acao::Enviar(iq)])
+    }
+
+    /// A resposta do bind chegou.
+    fn ao_bind(&mut self, elemento: &Element) -> Resultado<Vec<Acao>> {
+        if !elemento.is("iq", "jabber:client") {
+            return Err(ErroTransporte::StanzaInvalida {
+                detalhe: format!(
+                    "esperava o IQ de bind, veio <{}>",
+                    elemento.name()
+                ),
+            });
+        }
+        if elemento.attr("id") != Some(self.id_bind.as_str()) {
+            return Err(ErroTransporte::StanzaInvalida {
+                detalhe: "IQ com id que não é o do bind".to_string(),
+            });
+        }
+        match elemento.attr("type") {
+            Some("result") => {
+                let jid = elemento
+                    .get_child("bind", NS_BIND)
+                    .and_then(|b| b.get_child("jid", NS_BIND))
+                    .map(|j| j.text())
+                    .filter(|t| !t.is_empty())
+                    .ok_or_else(|| ErroTransporte::StanzaInvalida {
+                        detalhe: "o resultado do bind não trouxe <jid>".to_string(),
+                    })?;
+                self.jid_completo = Some(jid);
+                if self.sm_oferecido {
+                    self.fase = Fase::AguardandoEnable;
+                    Ok(vec![Acao::Enviar(elemento_enable())])
+                } else {
+                    match self.config.politica_sm {
+                        PoliticaSm::Exigir => Err(ErroTransporte::SmNaoOferecido),
+                        PoliticaSm::PermitirAusencia => {
+                            self.fase = Fase::Pronta;
+                            Ok(vec![Acao::Pronta(InfoSessao {
+                                jid_completo: self
+                                    .jid_completo
+                                    .clone()
+                                    .unwrap_or_default(),
+                                sm: None,
+                                retomada_h: None,
+                                tls: self.tls_feito,
+                            })])
+                        }
+                    }
+                }
+            }
+            Some("error") => {
+                let condicao = elemento
+                    .get_child("error", "jabber:client")
+                    .and_then(|e| {
+                        e.children()
+                            .find(|c| c.ns() == "urn:ietf:params:xml:ns:xmpp-stanzas")
+                    })
+                    .map(|c| c.name().to_string())
+                    .unwrap_or_else(|| "desconhecida".to_string());
+                Err(ErroTransporte::BindRecusado { condicao })
+            }
+            outro => Err(ErroTransporte::StanzaInvalida {
+                detalhe: format!("IQ de bind com type inesperado: {outro:?}"),
+            }),
+        }
+    }
+}
+
+/// Escolhe o mecanismo: SCRAM-SHA-256 primeiro, SCRAM-SHA-1
+/// depois; nenhum dos dois = recusa nomeada com o que foi
+/// oferecido. PLAIN nunca é escolhido (transporte.md §3).
+fn escolher_scram(
+    oferecidos: &[String],
+    config: &ConfigNegociacao,
+) -> Resultado<(String, Box<dyn Mechanism + Send>)> {
+    let credenciais = credenciais(config);
+    if oferecidos.iter().any(|m| m == "SCRAM-SHA-256") {
+        let mecanismo = sasl::client::mechanisms::Scram::<sasl::common::scram::Sha256>::from_credentials(credenciais)
+            .map_err(|_| ErroTransporte::SaslDivergente)?;
+        Ok(("SCRAM-SHA-256".to_string(), Box::new(mecanismo)))
+    } else if oferecidos.iter().any(|m| m == "SCRAM-SHA-1") {
+        let mecanismo = sasl::client::mechanisms::Scram::<sasl::common::scram::Sha1>::from_credentials(credenciais)
+            .map_err(|_| ErroTransporte::SaslDivergente)?;
+        Ok(("SCRAM-SHA-1".to_string(), Box::new(mecanismo)))
+    } else {
+        Err(ErroTransporte::SaslSemMecanismoAceitavel {
+            oferecidos: oferecidos.to_vec(),
         })
     }
 }

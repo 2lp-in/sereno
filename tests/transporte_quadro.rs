@@ -113,7 +113,7 @@ fn nonza_de_sm_vira_elemento() {
 fn xml_malformado_e_erro_nomeado() {
     let mut leitor = LeitorDeQuadros::novo();
     let erro = leitor
-        .alimentar(b"<stream:stream xmlns:stream='x'><descombinado></stream:stream>")
+        .alimentar(b"<stream:stream xmlns:stream='http://etherx.jabber.org/streams'><descombinado></stream:stream>")
         .unwrap_err();
     assert_eq!(erro.codigo(), "xml-invalido", "veio {erro:?}");
 }
