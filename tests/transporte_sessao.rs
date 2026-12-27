@@ -302,6 +302,328 @@ async fn sessao_completa_sobre_duplex() {
 }
 
 // ----------------------------------------------------------------
+// Perna 1b: a reconciliação da retomada no conduzir — o que a
+// sessão anterior deixou pendente volta como Confirmadas ou
+// Falharam, nunca some em silêncio (transporte.md §4).
+// ----------------------------------------------------------------
+
+/// O upgrade que nunca pode ser chamado nestas pernas claras.
+fn upgrade_vedado() -> impl FnOnce(
+    DuplexStream,
+) -> std::future::Ready<
+    Result<tokio_rustls::client::TlsStream<DuplexStream>, ErroTransporte>,
+> {
+    |_s: DuplexStream| {
+        std::future::ready(Err(ErroTransporte::TlsRecusado {
+            detalhe: "upgrade inesperado em bancada clara".to_string(),
+        }))
+    }
+}
+
+/// Fase 1 do roteiro: sessão nova com SM (previd `prev-r`),
+/// presença e duas mensagens rastreadas (11 e 12); o ack `h='2'`
+/// confirma presença + 11 e deixa a 12 pendente. Aí o servidor
+/// espera o sinal de que o cliente processou o ack e some.
+async fn roteiro_fase1(
+    corrente: DuplexStream,
+    mut sinal: tokio::sync::oneshot::Receiver<()>,
+) -> Result<(), String> {
+    let mut ouvido = Ouvido::novo(corrente);
+    ouvido.abertura().await?;
+    ouvido
+        .escrever(&format!("{ABERTURA}{FEATURES_SASL}"))
+        .await?;
+    perna_sasl_servidor(&mut ouvido).await?;
+    ouvido.reiniciar();
+    ouvido.abertura().await?;
+    ouvido
+        .escrever(&format!("{ABERTURA}{FEATURES_BIND_SM}"))
+        .await?;
+    let iq = ouvido.elemento().await?;
+    let id = iq.attr("id").ok_or("bind sem id")?.to_string();
+    ouvido.escrever(&resultado_bind(&id)).await?;
+    let enable = ouvido.elemento().await?;
+    if !enable.is("enable", NS_SM) {
+        return Err(format!("esperava enable, veio {enable:?}"));
+    }
+    ouvido.escrever(&enabled("prev-r")).await?;
+    for esperado in ["presence", "r", "message", "r", "message", "r"] {
+        let el = ouvido.elemento().await?;
+        if el.name() != esperado {
+            return Err(format!("esperava <{esperado}>, veio {el:?}"));
+        }
+    }
+    ouvido
+        .escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>")
+        .await?;
+    let _ = (&mut sinal).await;
+    Ok(())
+}
+
+/// Roda a fase 1 no cliente e devolve a máquina de SM com a
+/// entrega 12 pendente.
+async fn fase1_cliente() -> MaquinaSm {
+    let (cliente, servidor) = tokio::io::duplex(65536);
+    let (tx_sinal, rx_sinal) = tokio::sync::oneshot::channel::<()>();
+    let tarefa_servidor = tokio::spawn(roteiro_fase1(servidor, rx_sinal));
+    let (tx_cmd, mut rx_cmd) = mpsc::channel::<ComandoSessao>(16);
+    let (tx_ev, mut rx_ev) = mpsc::channel::<EventoSessao>(64);
+    let tarefa = tokio::spawn(async move {
+        let mut sm = MaquinaSm::nova();
+        let resultado = conduzir(
+            cliente,
+            upgrade_vedado(),
+            config(PoliticaTls::PermitirClaro, PoliticaSm::Exigir),
+            Duration::from_secs(10),
+            None,
+            &mut sm,
+            &mut rx_cmd,
+            &tx_ev,
+        )
+        .await;
+        (resultado, sm)
+    });
+    while let Some(ev) = rx_ev.recv().await {
+        if matches!(ev, EventoSessao::Pronta(_)) {
+            break;
+        }
+    }
+    for (entrega, id) in [(11_i64, "m11"), (12_i64, "m12")] {
+        tx_cmd
+            .send(ComandoSessao::Enviar(StanzaDeSaida {
+                entrega: Some(entrega),
+                elemento: mensagem(id, "ana@outro.example", "oi"),
+            }))
+            .await
+            .expect("comando");
+    }
+    // Espera o ack da 11 pousar antes de derrubar a conexão: é o
+    // que deixa a 12 sozinha na fila.
+    while let Some(ev) = rx_ev.recv().await {
+        if let EventoSessao::Confirmadas(lista) = ev
+            && lista.iter().any(|s| s.entrega == Some(11))
+        {
+            break;
+        }
+    }
+    let _ = tx_sinal.send(());
+    tarefa_servidor
+        .await
+        .expect("tarefa do servidor")
+        .expect("roteiro da fase 1");
+    let (resultado, sm) = tarefa.await.expect("tarefa da sessão");
+    assert_eq!(
+        resultado.expect_err("a queda é erro").codigo(),
+        "conexao-encerrada"
+    );
+    sm
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ModoFase2 {
+    /// `<resumed h='3'/>`: a 12 também foi recebida lá.
+    ConfirmaTudo,
+    /// `<resumed h='2'/>`: a 12 ficou pelo caminho.
+    NaoConfirma,
+    /// `<failed/>` no resume: bind novo, enable novo.
+    Recusa,
+}
+
+async fn roteiro_fase2(
+    corrente: DuplexStream,
+    modo: ModoFase2,
+) -> Result<(), String> {
+    let mut ouvido = Ouvido::novo(corrente);
+    ouvido.abertura().await?;
+    ouvido
+        .escrever(&format!("{ABERTURA}{FEATURES_SASL}"))
+        .await?;
+    perna_sasl_servidor(&mut ouvido).await?;
+    ouvido.reiniciar();
+    ouvido.abertura().await?;
+    ouvido
+        .escrever(&format!("{ABERTURA}{FEATURES_BIND_SM}"))
+        .await?;
+    let resume = ouvido.elemento().await?;
+    if !resume.is("resume", NS_SM) || resume.attr("previd") != Some("prev-r") {
+        return Err(format!("esperava resume da prev-r, veio {resume:?}"));
+    }
+    match modo {
+        ModoFase2::ConfirmaTudo => {
+            ouvido
+                .escrever("<resumed xmlns='urn:xmpp:sm:3' previd='prev-r' h='3'/>")
+                .await?;
+        }
+        ModoFase2::NaoConfirma => {
+            ouvido
+                .escrever("<resumed xmlns='urn:xmpp:sm:3' previd='prev-r' h='2'/>")
+                .await?;
+        }
+        ModoFase2::Recusa => {
+            ouvido
+                .escrever("<failed xmlns='urn:xmpp:sm:3'/>")
+                .await?;
+            let iq = ouvido.elemento().await?;
+            let id = iq.attr("id").ok_or("bind sem id")?.to_string();
+            ouvido.escrever(&resultado_bind(&id)).await?;
+            let enable = ouvido.elemento().await?;
+            if !enable.is("enable", NS_SM) {
+                return Err(format!("esperava enable, veio {enable:?}"));
+            }
+            ouvido.escrever(&enabled("prev-r2")).await?;
+        }
+    }
+    // A presença inicial da sessão (nova ou retomada) e o <r/>.
+    for esperado in ["presence", "r"] {
+        let el = ouvido.elemento().await?;
+        if el.name() != esperado {
+            return Err(format!("esperava <{esperado}>, veio {el:?}"));
+        }
+    }
+    if modo == ModoFase2::ConfirmaTudo {
+        // E uma stanza da ana chega: presença dela também é
+        // stanza que sobe pro serviço.
+        ouvido
+            .escrever(
+                "<presence from='ana@outro.example/phone'>\
+                 <show>away</show></presence>",
+            )
+            .await?;
+    }
+    // O cliente encerra: fecho ou fim da corrente fecham o roteiro.
+    let _ = ouvido.proximo().await;
+    Ok(())
+}
+
+/// Roda a fase 2 e devolve os eventos na ordem em que saíram,
+/// até a Pronta (e a stanza da ana, no modo ConfirmaTudo).
+async fn fase2_cliente(sm: MaquinaSm, modo: ModoFase2) -> Vec<EventoSessao> {
+    let (cliente, servidor) = tokio::io::duplex(65536);
+    let tarefa_servidor = tokio::spawn(roteiro_fase2(servidor, modo));
+    let (tx_cmd, mut rx_cmd) = mpsc::channel::<ComandoSessao>(16);
+    let (tx_ev, mut rx_ev) = mpsc::channel::<EventoSessao>(64);
+    let tarefa = tokio::spawn(async move {
+        let mut sm = sm;
+        conduzir(
+            cliente,
+            upgrade_vedado(),
+            config(PoliticaTls::PermitirClaro, PoliticaSm::Exigir),
+            Duration::from_secs(10),
+            Some(JID_COMPLETO.to_string()),
+            &mut sm,
+            &mut rx_cmd,
+            &tx_ev,
+        )
+        .await
+    });
+    let mut eventos = Vec::new();
+    while let Some(ev) = rx_ev.recv().await {
+        let encerra = matches!(ev, EventoSessao::Pronta(_));
+        eventos.push(ev);
+        if encerra {
+            break;
+        }
+    }
+    if modo == ModoFase2::ConfirmaTudo {
+        match rx_ev.recv().await {
+            Some(EventoSessao::Stanza(el)) => {
+                assert!(
+                    el.is("presence", "jabber:client"),
+                    "a stanza da ana é a presença dela: {el:?}"
+                );
+                eventos.push(EventoSessao::Stanza(el));
+            }
+            outro => panic!("esperava a stanza da ana, veio {outro:?}"),
+        }
+    }
+    tx_cmd
+        .send(ComandoSessao::Encerrar)
+        .await
+        .expect("encerrar");
+    tarefa
+        .await
+        .expect("tarefa da sessão")
+        .expect("a sessão encerra limpa");
+    tarefa_servidor
+        .await
+        .expect("tarefa do servidor")
+        .expect("roteiro da fase 2");
+    eventos
+}
+
+#[tokio::test]
+async fn retomada_que_confirma_o_resto_emite_confirmadas() {
+    tokio::time::timeout(PRAZO, async {
+        let sm = fase1_cliente().await;
+        let eventos = fase2_cliente(sm, ModoFase2::ConfirmaTudo).await;
+        match &eventos[0] {
+            EventoSessao::Confirmadas(lista) => {
+                assert!(
+                    lista.iter().any(|s| s.entrega == Some(12)),
+                    "a 12 foi confirmada na retomada: {lista:?}"
+                );
+            }
+            outro => panic!("esperava Confirmadas primeiro, veio {outro:?}"),
+        }
+        assert!(
+            matches!(eventos[1], EventoSessao::Pronta(_)),
+            "a Pronta vem depois da reconciliação: {eventos:?}"
+        );
+    })
+    .await
+    .expect("a retomada não andou no prazo");
+}
+
+#[tokio::test]
+async fn retomada_sem_confirmar_emite_falharam() {
+    tokio::time::timeout(PRAZO, async {
+        let sm = fase1_cliente().await;
+        let eventos = fase2_cliente(sm, ModoFase2::NaoConfirma).await;
+        match &eventos[0] {
+            EventoSessao::Falharam(lista) => {
+                assert!(
+                    lista.iter().any(|s| s.entrega == Some(12)),
+                    "a 12 foi declarada falha na retomada: {lista:?}"
+                );
+            }
+            outro => panic!("esperava Falharam primeiro, veio {outro:?}"),
+        }
+        assert!(matches!(eventos[1], EventoSessao::Pronta(_)));
+    })
+    .await
+    .expect("a retomada não andou no prazo");
+}
+
+#[tokio::test]
+async fn retomada_recusada_emite_falharam_na_sessao_nova() {
+    tokio::time::timeout(PRAZO, async {
+        let sm = fase1_cliente().await;
+        let eventos = fase2_cliente(sm, ModoFase2::Recusa).await;
+        match &eventos[0] {
+            EventoSessao::Falharam(lista) => {
+                assert!(
+                    lista.iter().any(|s| s.entrega == Some(12)),
+                    "a 12 foi declarada falha na sessão nova: {lista:?}"
+                );
+            }
+            outro => panic!("esperava Falharam primeiro, veio {outro:?}"),
+        }
+        match &eventos[1] {
+            EventoSessao::Pronta(info) => {
+                assert_eq!(
+                    info.sm.as_ref().expect("sm").previd,
+                    "prev-r2",
+                    "a sessão nova tem previd novo"
+                );
+            }
+            outro => panic!("esperava Pronta depois, veio {outro:?}"),
+        }
+    })
+    .await
+    .expect("a retomada recusada não andou no prazo");
+}
+
+// ----------------------------------------------------------------
 // Perna 2: o serviço inteiro — TCP, STARTTLS com fixture, store
 // real, boot, entrega confirmada por ack, queda, retomada,
 // retomada recusada e encerramento.
@@ -503,7 +825,8 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
         });
 
         // O store com uma saída pendente herdada: o boot a falha.
-        let (mut store, conta) = comum::store_com_conta("transporte-servico");
+        let caminho = comum::caminho_store("transporte-servico");
+        let (mut store, conta) = comum::abrir_com_conta(&caminho);
         let id_velha = store
             .enfileirar(&NovaEntrega {
                 conta_id: conta,
@@ -535,6 +858,10 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
         let (transporte, relatorio) =
             iniciar(config, store, tx_ev).expect("iniciar o serviço");
         assert_eq!(relatorio.saidas_falhadas, vec![id_velha]);
+        assert!(
+            format!("{transporte:?}").contains("Transporte"),
+            "o Debug do cabo se identifica sem expor o canal"
+        );
 
         // Sessão nova, envio enfileirado pelo serviço, ack confirma.
         esperar_conectado(&mut rx_ev, false).await;
@@ -575,6 +902,44 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
             .await
             .expect("tarefa do servidor")
             .expect("roteiro do servidor");
+
+        // O rastro no store: a mensagem viveu o ciclo inteiro
+        // (enfileirada → entregue → confirmada) com carimbos de
+        // verdade, no formato ISO-8601 UTC do store — e a saída
+        // herdada segue marcada como falha do boot.
+        let store2 = sereno::store::Store::abrir(&caminho)
+            .expect("reabrir o store depois do serviço encerrar");
+        let entrega = store2
+            .entrega(id)
+            .expect("ler a entrega")
+            .expect("a entrega existe");
+        assert_eq!(
+            entrega.estado,
+            sereno::store::tipos::EstadoEntrega::Confirmada
+        );
+        for carimbo in [
+            entrega.entregue_em.as_deref(),
+            entrega.confirmada_em.as_deref(),
+        ] {
+            let carimbo = carimbo.expect("o marco tem carimbo");
+            assert_eq!(
+                carimbo.len(),
+                20,
+                "carimbo ISO-8601 UTC de 20 caracteres: {carimbo}"
+            );
+            assert!(
+                carimbo.ends_with('Z') && carimbo.as_bytes()[10] == b'T',
+                "carimbo ISO-8601 UTC: {carimbo}"
+            );
+        }
+        let velha = store2
+            .entrega(id_velha)
+            .expect("ler a entrega velha")
+            .expect("a entrega velha existe");
+        assert_eq!(
+            velha.estado,
+            sereno::store::tipos::EstadoEntrega::Falha
+        );
     })
     .await
     .expect("o serviço não andou no prazo");

@@ -438,3 +438,83 @@ async fn tratar_elemento<S: AsyncRead + AsyncWrite + Unpin>(
         })
     }
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    use std::io;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll};
+
+    use tokio::io::ReadBuf;
+
+    /// Uma corrente de bancada que conta flush e shutdown: é o
+    /// que distingue delegar de verdade de fingir que delegou.
+    struct Contadora {
+        flushes: Arc<AtomicUsize>,
+        shutdowns: Arc<AtomicUsize>,
+    }
+
+    impl AsyncRead for Contadora {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for Contadora {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            dados: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(dados.len()))
+        }
+
+        fn poll_flush(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            self.flushes.fetch_add(1, Ordering::SeqCst);
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            self.shutdowns.fetch_add(1, Ordering::SeqCst);
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn corrente_repassa_flush_e_shutdown_pra_corrente_de_dentro() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let flushes = Arc::new(AtomicUsize::new(0));
+        let shutdowns = Arc::new(AtomicUsize::new(0));
+        let mut corrente = Corrente::Clara(Contadora {
+            flushes: flushes.clone(),
+            shutdowns: shutdowns.clone(),
+        });
+        corrente.write_all(b"x").await.expect("escrever");
+        corrente.flush().await.expect("flush");
+        assert_eq!(
+            flushes.load(Ordering::SeqCst),
+            1,
+            "o flush chegou na corrente de dentro"
+        );
+        corrente.shutdown().await.expect("shutdown");
+        assert_eq!(
+            shutdowns.load(Ordering::SeqCst),
+            1,
+            "o shutdown chegou na corrente de dentro"
+        );
+    }
+}

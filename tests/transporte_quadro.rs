@@ -110,6 +110,27 @@ fn nonza_de_sm_vira_elemento() {
 }
 
 #[test]
+fn raiz_chamada_stream_em_namespace_errado_e_recusada() {
+    // Nome E namespace fazem a raiz: um <stream> qualquer (aqui,
+    // no namespace de cliente) não abre stream XMPP.
+    let mut leitor = LeitorDeQuadros::novo();
+    let erro = leitor
+        .alimentar(b"<stream xmlns='jabber:client' from='exemplo.org'>")
+        .unwrap_err();
+    assert_eq!(erro.codigo(), "stanza-invalida", "veio {erro:?}");
+
+    // E um elemento de outro nome no namespace de streams,
+    // idem.
+    let mut leitor = LeitorDeQuadros::novo();
+    let erro = leitor
+        .alimentar(
+            b"<features xmlns='http://etherx.jabber.org/streams'>",
+        )
+        .unwrap_err();
+    assert_eq!(erro.codigo(), "stanza-invalida", "veio {erro:?}");
+}
+
+#[test]
 fn xml_malformado_e_erro_nomeado() {
     let mut leitor = LeitorDeQuadros::novo();
     let erro = leitor

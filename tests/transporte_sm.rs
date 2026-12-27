@@ -68,6 +68,18 @@ fn ack_alem_do_enviado_e_erro_nomeado() {
 }
 
 #[test]
+fn h_recebidas_devolve_a_contagem() {
+    // É o `h` que a casca põe no <resume/>: devolver a contagem
+    // de verdade, não uma constante.
+    let mut sm = maquina_ativa();
+    assert_eq!(sm.h_recebidas(), 0);
+    sm.registrar_recebimento();
+    sm.registrar_recebimento();
+    sm.registrar_recebimento();
+    assert_eq!(sm.h_recebidas(), 3);
+}
+
+#[test]
 fn ack_sem_sessao_ativa_e_erro_nomeado() {
     let mut sm = MaquinaSm::nova();
     let erro = sm.processar_ack(1).unwrap_err();
