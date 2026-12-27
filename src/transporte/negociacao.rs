@@ -133,10 +133,7 @@ pub struct Negociacao {
 }
 
 impl Negociacao {
-    pub fn nova(
-        config: ConfigNegociacao,
-        retomada: Option<(String, u32, String)>,
-    ) -> Self {
+    pub fn nova(config: ConfigNegociacao, retomada: Option<(String, u32, String)>) -> Self {
         Negociacao {
             config,
             fase: Fase::Inicio,
@@ -170,10 +167,7 @@ impl Negociacao {
                     Ok(Vec::new())
                 } else {
                     Err(ErroTransporte::StanzaInvalida {
-                        detalhe: format!(
-                            "abertura de stream fora de hora (fase {:?})",
-                            self.fase
-                        ),
+                        detalhe: format!("abertura de stream fora de hora (fase {:?})", self.fase),
                     })
                 }
             }
@@ -196,10 +190,7 @@ impl Negociacao {
                     self.ao_features(elemento)
                 } else {
                     Err(ErroTransporte::StanzaInvalida {
-                        detalhe: format!(
-                            "esperava <stream:features>, veio <{}>",
-                            elemento.name()
-                        ),
+                        detalhe: format!("esperava <stream:features>, veio <{}>", elemento.name()),
                     })
                 }
             }
@@ -212,10 +203,7 @@ impl Negociacao {
                     })
                 } else {
                     Err(ErroTransporte::StanzaInvalida {
-                        detalhe: format!(
-                            "esperava <proceed/> de TLS, veio <{}>",
-                            elemento.name()
-                        ),
+                        detalhe: format!("esperava <proceed/> de TLS, veio <{}>", elemento.name()),
                     })
                 }
             }
@@ -244,10 +232,7 @@ impl Negociacao {
                     Err(ErroTransporte::SmRecusado)
                 } else {
                     Err(ErroTransporte::StanzaInvalida {
-                        detalhe: format!(
-                            "esperava <enabled/> de SM, veio <{}>",
-                            elemento.name()
-                        ),
+                        detalhe: format!("esperava <enabled/> de SM, veio <{}>", elemento.name()),
                     })
                 }
             }
@@ -282,8 +267,7 @@ impl Negociacao {
                         self.enviar_bind()
                     } else {
                         Err(ErroTransporte::StanzaInvalida {
-                            detalhe: "resume recusado e a features não oferecia bind"
-                                .to_string(),
+                            detalhe: "resume recusado e a features não oferecia bind".to_string(),
                         })
                     }
                 } else {
@@ -325,11 +309,11 @@ impl Negociacao {
         }
 
         if !self.sasl_feito {
-            let mecanismos = features
-                .get_child("mechanisms", NS_SASL)
-                .ok_or_else(|| ErroTransporte::SaslSemMecanismoAceitavel {
+            let mecanismos = features.get_child("mechanisms", NS_SASL).ok_or_else(|| {
+                ErroTransporte::SaslSemMecanismoAceitavel {
                     oferecidos: Vec::new(),
-                })?;
+                }
+            })?;
             let oferecidos: Vec<String> = mecanismos
                 .children()
                 .filter(|c| c.is("mechanism", NS_SASL))
@@ -376,9 +360,9 @@ impl Negociacao {
                 .as_mut()
                 .expect("a fase de SASL guarda o mecanismo");
             let desafio = decodificar(&elemento.text())?;
-            let resposta = mecanismo.response(&desafio).map_err(|_| {
-                ErroTransporte::SaslDivergente
-            })?;
+            let resposta = mecanismo
+                .response(&desafio)
+                .map_err(|_| ErroTransporte::SaslDivergente)?;
             let mut el = Element::bare("response", NS_SASL);
             if !resposta.is_empty() {
                 el.append_text(codificar(&resposta));
@@ -408,10 +392,7 @@ impl Negociacao {
             Err(ErroTransporte::SaslRecusado { condicao })
         } else {
             Err(ErroTransporte::StanzaInvalida {
-                detalhe: format!(
-                    "esperava elemento SASL, veio <{}>",
-                    elemento.name()
-                ),
+                detalhe: format!("esperava elemento SASL, veio <{}>", elemento.name()),
             })
         }
     }
@@ -427,10 +408,7 @@ impl Negociacao {
             .build();
         let iq = Element::builder("iq", "jabber:client")
             .attr(rxml::xml_ncname!("type").to_owned(), "set")
-            .attr(
-                rxml::xml_ncname!("id").to_owned(),
-                self.id_bind.clone(),
-            )
+            .attr(rxml::xml_ncname!("id").to_owned(), self.id_bind.clone())
             .append(bind)
             .build();
         self.fase = Fase::AguardandoBind;
@@ -441,10 +419,7 @@ impl Negociacao {
     fn ao_bind(&mut self, elemento: &Element) -> Resultado<Vec<Acao>> {
         if !elemento.is("iq", "jabber:client") {
             return Err(ErroTransporte::StanzaInvalida {
-                detalhe: format!(
-                    "esperava o IQ de bind, veio <{}>",
-                    elemento.name()
-                ),
+                detalhe: format!("esperava o IQ de bind, veio <{}>", elemento.name()),
             });
         }
         if elemento.attr("id") != Some(self.id_bind.as_str()) {
@@ -472,10 +447,7 @@ impl Negociacao {
                         PoliticaSm::PermitirAusencia => {
                             self.fase = Fase::Pronta;
                             Ok(vec![Acao::Pronta(InfoSessao {
-                                jid_completo: self
-                                    .jid_completo
-                                    .clone()
-                                    .unwrap_or_default(),
+                                jid_completo: self.jid_completo.clone().unwrap_or_default(),
                                 sm: None,
                                 retomada_h: None,
                                 tls: self.tls_feito,
@@ -511,11 +483,17 @@ fn escolher_scram(
 ) -> Resultado<(String, Box<dyn Mechanism + Send>)> {
     let credenciais = credenciais(config);
     if oferecidos.iter().any(|m| m == "SCRAM-SHA-256") {
-        let mecanismo = sasl::client::mechanisms::Scram::<sasl::common::scram::Sha256>::from_credentials(credenciais)
+        let mecanismo =
+            sasl::client::mechanisms::Scram::<sasl::common::scram::Sha256>::from_credentials(
+                credenciais,
+            )
             .map_err(|_| ErroTransporte::SaslDivergente)?;
         Ok(("SCRAM-SHA-256".to_string(), Box::new(mecanismo)))
     } else if oferecidos.iter().any(|m| m == "SCRAM-SHA-1") {
-        let mecanismo = sasl::client::mechanisms::Scram::<sasl::common::scram::Sha1>::from_credentials(credenciais)
+        let mecanismo =
+            sasl::client::mechanisms::Scram::<sasl::common::scram::Sha1>::from_credentials(
+                credenciais,
+            )
             .map_err(|_| ErroTransporte::SaslDivergente)?;
         Ok(("SCRAM-SHA-1".to_string(), Box::new(mecanismo)))
     } else {

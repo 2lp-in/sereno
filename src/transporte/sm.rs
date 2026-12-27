@@ -145,10 +145,7 @@ impl MaquinaSm {
                     rxml::xml_ncname!("h").to_owned(),
                     self.h_recebidas.to_string(),
                 )
-                .attr(
-                    rxml::xml_ncname!("previd").to_owned(),
-                    previd.clone(),
-                )
+                .attr(rxml::xml_ncname!("previd").to_owned(), previd.clone())
                 .build(),
         ))
     }
@@ -163,9 +160,7 @@ impl MaquinaSm {
                 detalhe: "ack de SM sem sessão ativa".to_string(),
             });
         }
-        let ja_confirmadas = self
-            .total_enviadas
-            .wrapping_sub(self.fila.len() as u32);
+        let ja_confirmadas = self.total_enviadas.wrapping_sub(self.fila.len() as u32);
         let delta = h.wrapping_sub(ja_confirmadas);
         if delta as usize > self.fila.len() {
             return Err(ErroTransporte::AckAlemDoEnviado {

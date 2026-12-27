@@ -102,10 +102,7 @@ fn resume_carrega_previd_e_h() {
     let mut sm = maquina_ativa();
     sm.registrar_recebimento();
     sm.registrar_recebimento();
-    let resume = sm
-        .elemento_resume()
-        .expect("resume")
-        .expect("há previd");
+    let resume = sm.elemento_resume().expect("resume").expect("há previd");
     assert!(resume.is("resume", NS_SM));
     assert_eq!(resume.attr("previd"), Some("previd-1"));
     assert_eq!(resume.attr("h"), Some("2"));
@@ -124,10 +121,8 @@ fn retomada_confirma_prefixo_e_devolve_restantes() {
     sm.registrar_envio(rastreada(Some(2), "b"));
     sm.registrar_envio(rastreada(Some(3), "c"));
     let retomada = sm.ao_retomar(2).expect("retomar");
-    let confirmadas: Vec<Option<i64>> =
-        retomada.confirmadas.iter().map(|s| s.entrega).collect();
-    let restantes: Vec<Option<i64>> =
-        retomada.restantes.iter().map(|s| s.entrega).collect();
+    let confirmadas: Vec<Option<i64>> = retomada.confirmadas.iter().map(|s| s.entrega).collect();
+    let restantes: Vec<Option<i64>> = retomada.restantes.iter().map(|s| s.entrega).collect();
     assert_eq!(confirmadas, vec![Some(1), Some(2)]);
     assert_eq!(restantes, vec![Some(3)]);
     assert_eq!(sm.nao_confirmadas(), 0);

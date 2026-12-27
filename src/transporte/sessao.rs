@@ -30,10 +30,11 @@ use super::quadro::{
 use super::sm::{MaquinaSm, NS_SM, StanzaRastreada};
 
 /// A corrente da sessão: clara (só onde a política declara) ou
-/// já promovida a TLS pelo STARTTLS.
+/// já promovida a TLS pelo STARTTLS. A perna TLS vai encaixotada:
+/// o `TlsStream` é grande e a corrente clara não paga por ele.
 pub enum Corrente<S> {
     Clara(S),
-    Tls(TlsStream<S>),
+    Tls(Box<TlsStream<S>>),
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for Corrente<S> {
@@ -44,7 +45,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for Corrente<S> {
     ) -> Poll<io::Result<()>> {
         match self.get_mut() {
             Corrente::Clara(s) => Pin::new(s).poll_read(cx, buf),
-            Corrente::Tls(s) => Pin::new(s).poll_read(cx, buf),
+            Corrente::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
         }
     }
 }
@@ -57,21 +58,21 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Corrente<S> {
     ) -> Poll<io::Result<usize>> {
         match self.get_mut() {
             Corrente::Clara(s) => Pin::new(s).poll_write(cx, dados),
-            Corrente::Tls(s) => Pin::new(s).poll_write(cx, dados),
+            Corrente::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, dados),
         }
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match self.get_mut() {
             Corrente::Clara(s) => Pin::new(s).poll_flush(cx),
-            Corrente::Tls(s) => Pin::new(s).poll_flush(cx),
+            Corrente::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match self.get_mut() {
             Corrente::Clara(s) => Pin::new(s).poll_shutdown(cx),
-            Corrente::Tls(s) => Pin::new(s).poll_shutdown(cx),
+            Corrente::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
         }
     }
 }
@@ -131,12 +132,14 @@ pub async fn conectar_tcp(endereco: &EnderecoServidor) -> Resultado<TcpStream> {
 }
 
 /// A configuração TLS padrão do serviço: raízes públicas
-/// (webpki-roots), provedor ring, sem certificado de cliente.
+/// (webpki-roots), provedor aws-lc-rs (o padrão atual do rustls;
+/// o ring foi descontinuado por não ter grupos pós-quânticos),
+/// sem certificado de cliente.
 pub fn config_tls_padrao() -> Resultado<Arc<ClientConfig>> {
     let mut raizes = rustls::RootCertStore::empty();
     raizes.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let config = ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| ErroTransporte::TlsRecusado {
@@ -204,22 +207,20 @@ where
                     escrever(&mut corrente, &serializar(&elemento)?).await?;
                 }
                 Acao::IniciarTls => {
-                    let fazer_upgrade = upgrade.take().ok_or_else(|| {
-                        ErroTransporte::TlsRecusado {
+                    let fazer_upgrade =
+                        upgrade.take().ok_or_else(|| ErroTransporte::TlsRecusado {
                             detalhe: "o upgrade foi pedido duas vezes".to_string(),
-                        }
-                    })?;
+                        })?;
                     let clara = match corrente {
                         Corrente::Clara(s) => s,
                         Corrente::Tls(_) => {
                             return Err(ErroTransporte::TlsRecusado {
-                                detalhe: "STARTTLS sobre uma corrente já TLS"
-                                    .to_string(),
+                                detalhe: "STARTTLS sobre uma corrente já TLS".to_string(),
                             });
                         }
                     };
                     let tls = fazer_upgrade(clara).await?;
-                    corrente = Corrente::Tls(tls);
+                    corrente = Corrente::Tls(Box::new(tls));
                     leitor.reiniciar();
                     pendentes.extend(negociacao.ao_tls_estabelecido()?);
                 }
@@ -410,16 +411,14 @@ async fn tratar_elemento<S: AsyncRead + AsyncWrite + Unpin>(
             })?;
         let confirmadas = sm.processar_ack(h)?;
         if !confirmadas.is_empty() {
-            let _ = eventos
-                .send(EventoSessao::Confirmadas(confirmadas))
-                .await;
+            let _ = eventos.send(EventoSessao::Confirmadas(confirmadas)).await;
         }
         Ok(())
     } else if elemento.is("r", NS_SM) {
         escrever(corrente, &serializar(&sm.elemento_ack()?)?).await
-    } else if (elemento.is("message", "jabber:client")
+    } else if elemento.is("message", "jabber:client")
         || elemento.is("presence", "jabber:client")
-        || elemento.is("iq", "jabber:client"))
+        || elemento.is("iq", "jabber:client")
     {
         sm.registrar_recebimento();
         let _ = eventos.send(EventoSessao::Stanza(elemento)).await;
@@ -476,18 +475,12 @@ mod testes {
             Poll::Ready(Ok(dados.len()))
         }
 
-        fn poll_flush(
-            self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-        ) -> Poll<io::Result<()>> {
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
             self.flushes.fetch_add(1, Ordering::SeqCst);
             Poll::Ready(Ok(()))
         }
 
-        fn poll_shutdown(
-            self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-        ) -> Poll<io::Result<()>> {
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
             self.shutdowns.fetch_add(1, Ordering::SeqCst);
             Poll::Ready(Ok(()))
         }

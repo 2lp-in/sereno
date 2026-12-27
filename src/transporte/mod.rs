@@ -18,9 +18,7 @@ pub mod sessao;
 pub mod sm;
 
 pub use erro::{ErroTransporte, Resultado};
-pub use negociacao::{
-    Acao, ConfigNegociacao, InfoSessao, InfoSm, PoliticaSm, PoliticaTls,
-};
+pub use negociacao::{Acao, ConfigNegociacao, InfoSessao, InfoSm, PoliticaSm, PoliticaTls};
 pub use quadro::{EventoQuadro, LeitorDeQuadros};
 pub use servico::{ConfigTransporte, EventoTransporte, RelatorioBoot, Transporte, iniciar};
 pub use sessao::{ComandoSessao, EnderecoServidor, EventoSessao, StanzaDeSaida};

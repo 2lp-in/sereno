@@ -6,11 +6,8 @@
 
 #[test]
 fn arvore_sem_chrono_nem_a_pilha_recusada() {
-    let lock = std::fs::read_to_string(format!(
-        "{}/Cargo.lock",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .expect("ler o Cargo.lock");
+    let lock = std::fs::read_to_string(format!("{}/Cargo.lock", env!("CARGO_MANIFEST_DIR")))
+        .expect("ler o Cargo.lock");
     for proibido in ["chrono", "xmpp-parsers", "tokio-xmpp"] {
         let marcador = format!("name = \"{proibido}\"");
         assert!(

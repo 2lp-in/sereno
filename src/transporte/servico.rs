@@ -22,8 +22,8 @@ use crate::store::tipos::Direcao;
 use super::erro::{ErroTransporte, Resultado};
 use super::negociacao::{ConfigNegociacao, PoliticaSm, PoliticaTls};
 use super::sessao::{
-    ComandoSessao, EnderecoServidor, EventoSessao, StanzaDeSaida, conduzir,
-    config_tls_padrao, conectar_tcp,
+    ComandoSessao, EnderecoServidor, EventoSessao, StanzaDeSaida, conduzir, conectar_tcp,
+    config_tls_padrao,
 };
 use super::sm::MaquinaSm;
 
@@ -62,7 +62,10 @@ impl std::fmt::Debug for ConfigTransporte {
             .field("endereco", &self.endereco)
             .field("politica_tls", &self.politica_tls)
             .field("politica_sm", &self.politica_sm)
-            .field("config_tls", &self.config_tls.as_ref().map(|_| "[configurada]"))
+            .field(
+                "config_tls",
+                &self.config_tls.as_ref().map(|_| "[configurada]"),
+            )
             .field("backoff_inicial", &self.backoff_inicial)
             .field("backoff_maximo", &self.backoff_maximo)
             .field("prazo_negociacao", &self.prazo_negociacao)
@@ -83,7 +86,10 @@ pub struct RelatorioBoot {
 #[derive(Debug)]
 pub enum EventoTransporte {
     /// A sessão XMPP estabeleceu (`retomada` = SM resume aceito).
-    Conectado { jid_completo: String, retomada: bool },
+    Conectado {
+        jid_completo: String,
+        retomada: bool,
+    },
     /// A sessão caiu; o serviço vai tentar de novo com backoff.
     Desconectado,
     /// Uma stanza do par chegou e foi contada no SM.
@@ -159,9 +165,7 @@ impl Transporte {
             })
             .await
             .map_err(|_| ErroTransporte::ConexaoEncerrada)?;
-        espera
-            .await
-            .map_err(|_| ErroTransporte::ConexaoEncerrada)?
+        espera.await.map_err(|_| ErroTransporte::ConexaoEncerrada)?
     }
 
     /// Envia uma stanza de protocolo, sem linha na `entrega`
@@ -198,21 +202,15 @@ pub fn iniciar(
     // O boot é síncrono e fail-fast: configuração errada e fila
     // herdada se resolvem antes de qualquer conexão.
     let _conta_bare = conta_validada(&config)?;
-    let conta = store
-        .conta_por_jid(&config.conta)?
-        .ok_or_else(|| ErroTransporte::ContaInexistenteNoStore {
+    let conta = store.conta_por_jid(&config.conta)?.ok_or_else(|| {
+        ErroTransporte::ContaInexistenteNoStore {
             jid: config.conta.clone(),
-        })?;
+        }
+    })?;
     let saidas_falhadas = store.falhar_saidas_pendentes(conta.id)?;
 
     let (tx_comandos, rx_comandos) = mpsc::channel::<ComandoServico>(128);
-    tokio::spawn(tarefa(
-        config,
-        store,
-        conta.id,
-        rx_comandos,
-        eventos,
-    ));
+    tokio::spawn(tarefa(config, store, conta.id, rx_comandos, eventos));
     Ok((
         Transporte {
             comandos: tx_comandos,
@@ -261,9 +259,7 @@ async fn tarefa(
                     let _ = eventos.send(EventoTransporte::Desconectado).await;
                 }
                 tokio::time::sleep(espera).await;
-                espera = espera
-                    .saturating_mul(2)
-                    .min(config.backoff_maximo);
+                espera = espera.saturating_mul(2).min(config.backoff_maximo);
             }
         }
     }
@@ -297,10 +293,11 @@ async fn tentar(
     };
     let dominio = config.endereco.dominio.clone();
     let upgrade = move |s: tokio::net::TcpStream| async move {
-        let nome = rustls::pki_types::ServerName::try_from(dominio)
-            .map_err(|_| ErroTransporte::TlsRecusado {
+        let nome = rustls::pki_types::ServerName::try_from(dominio).map_err(|_| {
+            ErroTransporte::TlsRecusado {
                 detalhe: "o domínio não é um nome de servidor válido".to_string(),
-            })?;
+            }
+        })?;
         tokio_rustls::TlsConnector::from(config_tls)
             .connect(nome, s)
             .await
@@ -438,9 +435,7 @@ async fn aplicar_evento(
         EventoSessao::Confirmadas(lista) => {
             for stanza in lista {
                 if let Some(id) = stanza.entrega {
-                    store
-                        .marcar_confirmada(id, &agora_iso())
-                        .map_err(|_| ())?;
+                    store.marcar_confirmada(id, &agora_iso()).map_err(|_| ())?;
                     eventos
                         .send(EventoTransporte::EntregaConfirmada { id })
                         .await

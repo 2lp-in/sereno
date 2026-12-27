@@ -65,9 +65,7 @@ impl ErroTransporte {
             ErroTransporte::XmlInvalido { .. } => "xml-invalido",
             ErroTransporte::TlsNaoOferecido => "tls-nao-oferecido",
             ErroTransporte::TlsRecusado { .. } => "tls-recusado",
-            ErroTransporte::SaslSemMecanismoAceitavel { .. } => {
-                "sasl-sem-mecanismo-aceitavel"
-            }
+            ErroTransporte::SaslSemMecanismoAceitavel { .. } => "sasl-sem-mecanismo-aceitavel",
             ErroTransporte::SaslRecusado { .. } => "sasl-recusado",
             ErroTransporte::SaslDivergente => "sasl-divergente",
             ErroTransporte::BindRecusado { .. } => "bind-recusado",
@@ -76,9 +74,7 @@ impl ErroTransporte {
             ErroTransporte::AckAlemDoEnviado { .. } => "ack-alem-do-enviado",
             ErroTransporte::StanzaInvalida { .. } => "stanza-invalida",
             ErroTransporte::JidInvalido { .. } => "jid-invalido",
-            ErroTransporte::ContaInexistenteNoStore { .. } => {
-                "conta-inexistente-no-store"
-            }
+            ErroTransporte::ContaInexistenteNoStore { .. } => "conta-inexistente-no-store",
             ErroTransporte::Store(e) => e.codigo(),
         }
     }
@@ -122,16 +118,16 @@ impl fmt::Display for ErroTransporte {
                 write!(f, "o bind foi recusado: {condicao}")
             }
             ErroTransporte::SmNaoOferecido => {
-                write!(f, "a política exige stream management e ele não foi anunciado")
+                write!(
+                    f,
+                    "a política exige stream management e ele não foi anunciado"
+                )
             }
             ErroTransporte::SmRecusado => {
                 write!(f, "o servidor recusou o <enable/> de stream management")
             }
             ErroTransporte::AckAlemDoEnviado { h, enviadas } => {
-                write!(
-                    f,
-                    "ack de SM além do enviado: h={h}, enviadas={enviadas}"
-                )
+                write!(f, "ack de SM além do enviado: h={h}, enviadas={enviadas}")
             }
             ErroTransporte::StanzaInvalida { detalhe } => {
                 write!(f, "stanza inválida no contexto: {detalhe}")

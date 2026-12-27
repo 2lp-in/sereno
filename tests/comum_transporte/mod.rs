@@ -9,16 +9,14 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use jid::BareJid;
+use sasl::common::ChannelBinding;
 use sasl::common::Identity;
+use sasl::common::scram::Sha1;
 use sasl::secret::Pbkdf2Sha1;
 use sasl::server::mechanisms::Scram as ScramServidor;
 use sasl::server::{Mechanism as _, Provider, ProviderError, Response};
-use sasl::common::ChannelBinding;
-use sasl::common::scram::Sha1;
 
-use sereno::transporte::negociacao::{
-    ConfigNegociacao, PoliticaSm, PoliticaTls,
-};
+use sereno::transporte::negociacao::{ConfigNegociacao, PoliticaSm, PoliticaTls};
 use sereno::transporte::quadro::LeitorDeQuadros;
 
 pub const CONTA: &str = "dona@exemplo.org";
@@ -81,8 +79,7 @@ pub struct ProvedorTeste;
 
 impl Provider<Pbkdf2Sha1> for ProvedorTeste {
     fn provide(&self, _identity: &Identity) -> Result<Pbkdf2Sha1, ProviderError> {
-        Pbkdf2Sha1::derive(SENHA, b"sal-de-bancada", 4096)
-            .map_err(ProviderError::DeriveError)
+        Pbkdf2Sha1::derive(SENHA, b"sal-de-bancada", 4096).map_err(ProviderError::DeriveError)
     }
 }
 

@@ -8,7 +8,7 @@
 
 use minidom::Element;
 use rxml::error::EndOrError;
-use rxml::{AttrMap, Event, NcName, Namespace, Parse, Parser};
+use rxml::{AttrMap, Event, Namespace, NcName, Parse, Parser};
 
 use super::erro::{ErroTransporte, Resultado};
 
@@ -97,11 +97,7 @@ impl LeitorDeQuadros {
 
     /// Um evento do parser vira zero ou um evento de quadro,
     /// montando elementos na pilha.
-    fn processar(
-        &mut self,
-        evento: Event,
-        saida: &mut Vec<EventoQuadro>,
-    ) -> Resultado<()> {
+    fn processar(&mut self, evento: Event, saida: &mut Vec<EventoQuadro>) -> Resultado<()> {
         match evento {
             Event::XmlDeclaration(..) => Ok(()),
             Event::StartElement(_, (ns, nome), attrs) => {
@@ -169,9 +165,7 @@ impl LeitorDeQuadros {
 fn atributo(attrs: &AttrMap, nome: &str) -> Option<String> {
     attrs
         .iter()
-        .find(|((ns, n), _)| {
-            ns.as_str().is_empty() && n.as_str() == nome
-        })
+        .find(|((ns, n), _)| ns.as_str().is_empty() && n.as_str() == nome)
         .map(|(_, valor)| valor.clone())
 }
 

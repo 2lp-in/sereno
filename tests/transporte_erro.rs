@@ -35,10 +35,7 @@ fn display_carrega_a_prosa_da_variante_e_o_detalhe() {
             "not-authorized",
         ),
         (
-            ErroTransporte::AckAlemDoEnviado {
-                h: 9,
-                enviadas: 4,
-            },
+            ErroTransporte::AckAlemDoEnviado { h: 9, enviadas: 4 },
             "ack de SM além do enviado",
             "h=9",
         ),

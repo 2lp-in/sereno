@@ -6,9 +6,7 @@
 mod comum;
 
 use comum::*;
-use sereno::transporte::negociacao::{
-    Acao, Negociacao, PoliticaSm, PoliticaTls,
-};
+use sereno::transporte::negociacao::{Acao, Negociacao, PoliticaSm, PoliticaTls};
 use sereno::transporte::quadro::{EventoQuadro, LeitorDeQuadros};
 
 struct Palco {
@@ -26,8 +24,7 @@ impl Palco {
         politica_sm: PoliticaSm,
         retomada: Option<(String, u32)>,
     ) -> Self {
-        let retomada =
-            retomada.map(|(previd, h)| (previd, h, JID_COMPLETO.to_string()));
+        let retomada = retomada.map(|(previd, h)| (previd, h, JID_COMPLETO.to_string()));
         Palco {
             neg: Negociacao::nova(config(politica_tls, politica_sm), retomada),
             leitor: LeitorDeQuadros::novo(),
@@ -113,7 +110,10 @@ fn perna_sasl(palco: &mut Palco, acoes_features: Vec<Acao>) {
         "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{}</success>",
         b64(&sucesso)
     ));
-    assert!(tem_abertura(&acoes), "pós-SASL o stream recomeça: {acoes:?}");
+    assert!(
+        tem_abertura(&acoes),
+        "pós-SASL o stream recomeça: {acoes:?}"
+    );
     palco.reiniciar_leitor();
 }
 
@@ -229,7 +229,11 @@ fn so_plain_e_sem_mecanismo_aceitavel() {
          xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>\
          <mechanism>PLAIN</mechanism></mechanisms></stream:features>",
     );
-    assert_eq!(erro.codigo(), "sasl-sem-mecanismo-aceitavel", "veio {erro:?}");
+    assert_eq!(
+        erro.codigo(),
+        "sasl-sem-mecanismo-aceitavel",
+        "veio {erro:?}"
+    );
 }
 
 #[test]
@@ -346,9 +350,7 @@ fn retomada_aceita_pula_o_bind() {
     assert!(resume.is("resume", "urn:xmpp:sm:3"), "veio {resume:?}");
     assert_eq!(resume.attr("previd"), Some("previd-1"));
     assert_eq!(resume.attr("h"), Some("5"));
-    let acoes = palco.alimentar(
-        "<resumed xmlns='urn:xmpp:sm:3' previd='previd-1' h='2'/>",
-    );
+    let acoes = palco.alimentar("<resumed xmlns='urn:xmpp:sm:3' previd='previd-1' h='2'/>");
     let info = pronta(acoes);
     assert_eq!(info.retomada_h, Some(2));
     assert_eq!(info.sm.expect("sm").previd, "previd-1");
@@ -393,10 +395,7 @@ fn evento_fora_de_hora_e_stanza_invalida() {
     let _ = palco.alimentar(
         "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='exemplo.org' id='s0' version='1.0'>",
     );
-    let eventos = palco
-        .leitor
-        .alimentar(b"<presence/>")
-        .expect("quadro");
+    let eventos = palco.leitor.alimentar(b"<presence/>").expect("quadro");
     assert!(matches!(eventos[0], EventoQuadro::Elemento(_)));
     let erro = palco.neg.ao_evento(&eventos[0]).unwrap_err();
     assert_eq!(erro.codigo(), "stanza-invalida", "veio {erro:?}");

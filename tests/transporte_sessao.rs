@@ -27,9 +27,7 @@ use sereno::transporte::sessao::{
     ComandoSessao, EnderecoServidor, EventoSessao, StanzaDeSaida, conduzir,
 };
 use sereno::transporte::sm::{MaquinaSm, NS_SM};
-use sereno::transporte::{
-    ConfigTransporte, ErroTransporte, EventoTransporte, iniciar,
-};
+use sereno::transporte::{ConfigTransporte, ErroTransporte, EventoTransporte, iniciar};
 
 const PRAZO: Duration = Duration::from_secs(20);
 
@@ -176,9 +174,7 @@ async fn roteiro_duplex(corrente: DuplexStream) -> Result<(), String> {
     if !r1.is("r", NS_SM) {
         return Err(format!("esperava <r/> pós-presença, veio {r1:?}"));
     }
-    ouvido
-        .escrever("<a xmlns='urn:xmpp:sm:3' h='0'/>")
-        .await?;
+    ouvido.escrever("<a xmlns='urn:xmpp:sm:3' h='0'/>").await?;
     let msg = ouvido.elemento().await?;
     if !msg.is("message", "jabber:client") || msg.attr("id") != Some("m1") {
         return Err(format!("esperava a mensagem m1, veio {msg:?}"));
@@ -187,9 +183,7 @@ async fn roteiro_duplex(corrente: DuplexStream) -> Result<(), String> {
     if !r2.is("r", NS_SM) {
         return Err(format!("esperava <r/> pós-mensagem, veio {r2:?}"));
     }
-    ouvido
-        .escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>")
-        .await?;
+    ouvido.escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>").await?;
     ouvido
         .escrever(
             "<message from='ana@outro.example/phone' \
@@ -353,9 +347,7 @@ async fn roteiro_fase1(
             return Err(format!("esperava <{esperado}>, veio {el:?}"));
         }
     }
-    ouvido
-        .escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>")
-        .await?;
+    ouvido.escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>").await?;
     let _ = (&mut sinal).await;
     Ok(())
 }
@@ -429,10 +421,7 @@ enum ModoFase2 {
     Recusa,
 }
 
-async fn roteiro_fase2(
-    corrente: DuplexStream,
-    modo: ModoFase2,
-) -> Result<(), String> {
+async fn roteiro_fase2(corrente: DuplexStream, modo: ModoFase2) -> Result<(), String> {
     let mut ouvido = Ouvido::novo(corrente);
     ouvido.abertura().await?;
     ouvido
@@ -460,9 +449,7 @@ async fn roteiro_fase2(
                 .await?;
         }
         ModoFase2::Recusa => {
-            ouvido
-                .escrever("<failed xmlns='urn:xmpp:sm:3'/>")
-                .await?;
+            ouvido.escrever("<failed xmlns='urn:xmpp:sm:3'/>").await?;
             let iq = ouvido.elemento().await?;
             let id = iq.attr("id").ok_or("bind sem id")?.to_string();
             ouvido.escrever(&resultado_bind(&id)).await?;
@@ -630,10 +617,7 @@ async fn retomada_recusada_emite_falharam_na_sessao_nova() {
 // ----------------------------------------------------------------
 
 fn fixture(nome: &str) -> Vec<u8> {
-    let caminho = format!(
-        "{}/tests/fixtures/{nome}",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let caminho = format!("{}/tests/fixtures/{nome}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&caminho).unwrap_or_else(|e| panic!("fixture {caminho}: {e}"))
 }
 
@@ -644,7 +628,7 @@ fn config_tls_cliente() -> Arc<rustls::ClientConfig> {
         raizes.add(cert.expect("cert da fixture")).expect("raiz");
     }
     rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("versões")
@@ -662,7 +646,7 @@ fn aceitador_tls() -> tokio_rustls::TlsAcceptor {
         .expect("chave da fixture")
         .expect("há chave");
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("versões")
@@ -726,17 +710,13 @@ async fn conexao_servico(
             ouvido.escrever(&enabled("prev-9")).await?;
             let _presenca = ouvido.elemento().await?;
             let _r1 = ouvido.elemento().await?;
-            ouvido
-                .escrever("<a xmlns='urn:xmpp:sm:3' h='1'/>")
-                .await?;
+            ouvido.escrever("<a xmlns='urn:xmpp:sm:3' h='1'/>").await?;
             let msg = ouvido.elemento().await?;
             if !msg.is("message", "jabber:client") {
                 return Err(format!("esperava a mensagem, veio {msg:?}"));
             }
             let _r2 = ouvido.elemento().await?;
-            ouvido
-                .escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>")
-                .await?;
+            ouvido.escrever("<a xmlns='urn:xmpp:sm:3' h='2'/>").await?;
         }
         ModoConexao::Retoma => {
             let resume = ouvido.elemento().await?;
@@ -775,31 +755,23 @@ async fn conexao_servico(
     Ok(())
 }
 
-async fn esperar_conectado(
-    rx: &mut mpsc::Receiver<EventoTransporte>,
-    retomada: bool,
-) {
-    loop {
-        match rx.recv().await.expect("canal de eventos aberto") {
-            EventoTransporte::Conectado {
-                jid_completo,
-                retomada: r,
-            } => {
-                assert_eq!(jid_completo, JID_COMPLETO);
-                assert_eq!(r, retomada, "retomada esperada: {retomada}");
-                return;
-            }
-            outro => panic!("esperava Conectado, veio {outro:?}"),
+async fn esperar_conectado(rx: &mut mpsc::Receiver<EventoTransporte>, retomada: bool) {
+    match rx.recv().await.expect("canal de eventos aberto") {
+        EventoTransporte::Conectado {
+            jid_completo,
+            retomada: r,
+        } => {
+            assert_eq!(jid_completo, JID_COMPLETO);
+            assert_eq!(r, retomada, "retomada esperada: {retomada}");
         }
+        outro => panic!("esperava Conectado, veio {outro:?}"),
     }
 }
 
 async fn esperar_desconectado(rx: &mut mpsc::Receiver<EventoTransporte>) {
-    loop {
-        match rx.recv().await.expect("canal de eventos aberto") {
-            EventoTransporte::Desconectado => return,
-            outro => panic!("esperava Desconectado, veio {outro:?}"),
-        }
+    match rx.recv().await.expect("canal de eventos aberto") {
+        EventoTransporte::Desconectado => {}
+        outro => panic!("esperava Desconectado, veio {outro:?}"),
     }
 }
 
@@ -855,8 +827,7 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
             prazo_negociacao: Duration::from_secs(10),
         };
         let (tx_ev, mut rx_ev) = mpsc::channel::<EventoTransporte>(64);
-        let (transporte, relatorio) =
-            iniciar(config, store, tx_ev).expect("iniciar o serviço");
+        let (transporte, relatorio) = iniciar(config, store, tx_ev).expect("iniciar o serviço");
         assert_eq!(relatorio.saidas_falhadas, vec![id_velha]);
         assert!(
             format!("{transporte:?}").contains("Transporte"),
@@ -873,14 +844,11 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
             )
             .await
             .expect("enviar_mensagem");
-        loop {
-            match rx_ev.recv().await.expect("canal aberto") {
-                EventoTransporte::EntregaConfirmada { id: confirmado } => {
-                    assert_eq!(confirmado, id);
-                    break;
-                }
-                outro => panic!("esperava EntregaConfirmada, veio {outro:?}"),
+        match rx_ev.recv().await.expect("canal aberto") {
+            EventoTransporte::EntregaConfirmada { id: confirmado } => {
+                assert_eq!(confirmado, id);
             }
+            outro => panic!("esperava EntregaConfirmada, veio {outro:?}"),
         }
 
         // A conexão cai (o roteiro da primeira conexão acabou):
@@ -936,10 +904,7 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
             .entrega(id_velha)
             .expect("ler a entrega velha")
             .expect("a entrega velha existe");
-        assert_eq!(
-            velha.estado,
-            sereno::store::tipos::EstadoEntrega::Falha
-        );
+        assert_eq!(velha.estado, sereno::store::tipos::EstadoEntrega::Falha);
     })
     .await
     .expect("o serviço não andou no prazo");

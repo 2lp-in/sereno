@@ -5,9 +5,7 @@
 mod comum;
 
 use comum::*;
-use sereno::transporte::quadro::{
-    EventoQuadro, LeitorDeQuadros, fecho_stream, serializar,
-};
+use sereno::transporte::quadro::{EventoQuadro, LeitorDeQuadros, fecho_stream, serializar};
 
 fn alimentar_tudo(leitor: &mut LeitorDeQuadros, xml: &str) -> Vec<EventoQuadro> {
     leitor.alimentar(xml.as_bytes()).expect("alimentar")
@@ -16,10 +14,7 @@ fn alimentar_tudo(leitor: &mut LeitorDeQuadros, xml: &str) -> Vec<EventoQuadro> 
 #[test]
 fn abertura_e_elemento_no_mesmo_pedaco() {
     let mut leitor = LeitorDeQuadros::novo();
-    let eventos = alimentar_tudo(
-        &mut leitor,
-        &format!("{ABERTURA}<presence/>"),
-    );
+    let eventos = alimentar_tudo(&mut leitor, &format!("{ABERTURA}<presence/>"));
     assert_eq!(eventos.len(), 2);
     match &eventos[0] {
         EventoQuadro::AberturaStream { de, id, .. } => {
@@ -67,17 +62,16 @@ fn dois_elementos_num_pedaco() {
         &format!("{ABERTURA}<presence/><message type='chat'><body>x</body></message>"),
     );
     assert_eq!(eventos.len(), 3);
-    assert!(matches!(&eventos[1], EventoQuadro::Elemento(el) if el.is("presence", "jabber:client")));
+    assert!(
+        matches!(&eventos[1], EventoQuadro::Elemento(el) if el.is("presence", "jabber:client"))
+    );
     assert!(matches!(&eventos[2], EventoQuadro::Elemento(el) if el.is("message", "jabber:client")));
 }
 
 #[test]
 fn texto_entre_stanzas_e_ignorado() {
     let mut leitor = LeitorDeQuadros::novo();
-    let eventos = alimentar_tudo(
-        &mut leitor,
-        &format!("{ABERTURA}\n  <presence/>\n "),
-    );
+    let eventos = alimentar_tudo(&mut leitor, &format!("{ABERTURA}\n  <presence/>\n "));
     assert_eq!(eventos.len(), 2, "whitespace não é evento: {eventos:?}");
 }
 
@@ -123,9 +117,7 @@ fn raiz_chamada_stream_em_namespace_errado_e_recusada() {
     // idem.
     let mut leitor = LeitorDeQuadros::novo();
     let erro = leitor
-        .alimentar(
-            b"<features xmlns='http://etherx.jabber.org/streams'>",
-        )
+        .alimentar(b"<features xmlns='http://etherx.jabber.org/streams'>")
         .unwrap_err();
     assert_eq!(erro.codigo(), "stanza-invalida", "veio {erro:?}");
 }
@@ -163,7 +155,10 @@ fn serializar_e_relido_igual() {
     };
     let bytes = serializar(&original).expect("serializar");
     let texto = String::from_utf8(bytes).expect("utf8");
-    assert!(texto.contains("olá"), "serialização perdeu o texto: {texto}");
+    assert!(
+        texto.contains("olá"),
+        "serialização perdeu o texto: {texto}"
+    );
     let mut leitor2 = LeitorDeQuadros::novo();
     let _ = alimentar_tudo(&mut leitor2, ABERTURA);
     let relidos = alimentar_tudo(&mut leitor2, &texto);
