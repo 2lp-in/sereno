@@ -90,6 +90,13 @@ pub enum EventoTransporte {
         jid_completo: String,
         retomada: bool,
     },
+    /// Uma tentativa caiu — na conexão, no TLS, na negociação ou
+    /// na sessão — e o erro que a derrubou vai nomeado aqui,
+    /// **antes** da espera do backoff: falha de negociação nunca
+    /// vira só prazo esgotado na mão do chamador (sereno#19).
+    /// Havendo sessão estabelecida, o `Desconectado` vem depois
+    /// deste evento.
+    TentativaFalhou { erro: ErroTransporte },
     /// A sessão caiu; o serviço vai tentar de novo com backoff.
     Desconectado,
     /// Uma stanza do par chegou e foi contada no SM.
@@ -223,9 +230,14 @@ pub fn iniciar(
 enum Desfecho {
     /// O serviço foi encerrado (comando ou consumidor sumiu).
     Encerrada,
-    /// A tentativa caiu; `houve_sessao` diz se ela chegou a ficar
+    /// A tentativa caiu carregando o erro nomeado que a derrubou
+    /// (sereno#19: descartar a causa foi o que custou três sondas
+    /// de diagnose); `houve_sessao` diz se ela chegou a ficar
     /// pronta (é o que decide o evento `Desconectado`).
-    Caiu { houve_sessao: bool },
+    Caiu {
+        houve_sessao: bool,
+        erro: ErroTransporte,
+    },
 }
 
 /// O laço do device sempre-ligado: tentar, cair, esperar com
@@ -254,7 +266,13 @@ async fn tarefa(
         .await
         {
             Desfecho::Encerrada => return,
-            Desfecho::Caiu { houve_sessao } => {
+            Desfecho::Caiu { houve_sessao, erro } => {
+                // A causa sai nomeada antes de qualquer espera:
+                // quem consome o serviço diagnostica pela causa,
+                // não pelo silêncio entre tentativas.
+                let _ = eventos
+                    .send(EventoTransporte::TentativaFalhou { erro })
+                    .await;
                 if houve_sessao {
                     let _ = eventos.send(EventoTransporte::Desconectado).await;
                 }
@@ -282,13 +300,17 @@ async fn tentar(
     let mut houve_sessao = false;
     let tcp = match conectar_tcp(&config.endereco).await {
         Ok(tcp) => tcp,
-        Err(_) => return Desfecho::Caiu { houve_sessao },
+        Err(erro) => {
+            return Desfecho::Caiu { houve_sessao, erro };
+        }
     };
     let config_tls = match &config.config_tls {
         Some(c) => c.clone(),
         None => match config_tls_padrao() {
             Ok(c) => c,
-            Err(_) => return Desfecho::Caiu { houve_sessao },
+            Err(erro) => {
+                return Desfecho::Caiu { houve_sessao, erro };
+            }
         },
     };
     let dominio = config.endereco.dominio.clone();
@@ -305,8 +327,11 @@ async fn tentar(
                 detalhe: e.to_string(),
             })
     };
-    let Ok(conta_bare) = conta_validada(config) else {
-        return Desfecho::Caiu { houve_sessao };
+    let conta_bare = match conta_validada(config) {
+        Ok(conta) => conta,
+        Err(erro) => {
+            return Desfecho::Caiu { houve_sessao, erro };
+        }
     };
     let cfg_negociacao = ConfigNegociacao {
         conta: conta_bare,
@@ -348,7 +373,10 @@ async fn tentar(
                 }
                 return match resultado {
                     Ok(()) => Desfecho::Encerrada,
-                    Err(_) => Desfecho::Caiu { houve_sessao },
+                    Err(erro) => Desfecho::Caiu {
+                        houve_sessao,
+                        erro,
+                    },
                 };
             }
             evento = rx_ev_sessao.recv() => {

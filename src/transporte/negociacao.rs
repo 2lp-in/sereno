@@ -14,7 +14,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use jid::BareJid;
 use minidom::Element;
 use sasl::client::Mechanism;
-use sasl::common::Credentials;
+use sasl::common::{ChannelBinding, Credentials};
 
 use super::erro::{ErroTransporte, Resultado};
 use super::quadro::EventoQuadro;
@@ -516,6 +516,18 @@ pub(crate) fn credenciais(config: &ConfigNegociacao) -> Credentials {
                 .to_string(),
         )
         .with_password(config.senha.clone())
+        // Channel binding declarado como None de propósito: a
+        // costura de canal não expõe o vínculo TLS, então este
+        // cliente NÃO suporta channel binding e o gs2 do
+        // client-first tem que dizer "n". O default da crate
+        // (`Unsupported`) gera o gs2 "y" ("suporto, mas acho que o
+        // servidor não") — e servidor que anuncia -PLUS é obrigado
+        // a recusar o "y" com malformed-request (RFC 5802 §6,
+        // proteção contra downgrade; é a recusa que a primeira
+        // prova viva do transporte tomou do Prosody real,
+        // sereno#19 — o Cochicho já tinha pago o mesmo preço na
+        // prova do lauda#314).
+        .with_channel_binding(ChannelBinding::None)
 }
 
 /// Codifica o payload SASL (base64 padrão, RFC 6120 §6.1).

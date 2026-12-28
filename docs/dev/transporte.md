@@ -87,6 +87,18 @@ enable de SM**. Detalhes que este desenho fixa:
   provou). Servidor sem mecanismo aceitável:
   `sasl-sem-mecanismo-aceitavel`. `<failure/>` do servidor:
   `sasl-recusado`, com a condição dele nomeada no detalhe.
+- **Channel binding declarado `None`**: a costura de canal não
+  expõe o vínculo TLS, então este cliente **não** suporta channel
+  binding e o gs2 do client-first diz `n` (`n,,`). Fixar é
+  obrigatório: o default da crate `sasl` (`Unsupported`) gera o
+  gs2 `y` ("suporto, mas acho que o servidor não") — e servidor
+  que anuncia `SCRAM-…-PLUS` é **obrigado** pela RFC 5802 §6 a
+  abortar o `y` com `malformed-request` (proteção contra
+  downgrade). Foi a recusa da primeira prova viva contra o
+  Prosody real (sereno#19, causa fechada por captura de fio); o
+  Cochicho já tinha pago o mesmo preço na prova do lauda#314. A
+  suíte roteirizada cobre o cenário -PLUS (§8) pra lição não se
+  perder de novo.
 - **Bind**: o resource é o do device (configuração do serviço); o
   JID completo devolvido pelo servidor é a identidade da sessão —
   o que o servidor disser, não o que pedimos.
@@ -169,6 +181,14 @@ O transporte não cifra, não decifra e não conhece bundle.
   estabelecer. A espera é backoff exponencial com teto, os dois
   valores de configuração (padrão: 1 s dobrando até 60 s), e zera a
   cada sessão que alcança o estado pronta.
+- **Toda tentativa que cai carrega o erro nomeado**: o desfecho de
+  uma tentativa traz o `ErroTransporte` que a derrubou (conexão,
+  TLS, negociação ou sessão), e o serviço emite o evento
+  `TentativaFalhou` com ele **antes** da espera do backoff — falha
+  de negociação nunca vira só "prazo esgotado" na mão do chamador
+  (sereno#19: o laço descartava a causa e a diagnose custou três
+  sondas). Havendo sessão estabelecida, o `Desconectado` continua
+  emitido, depois do `TentativaFalhou`.
 - Cair não apaga o `previd`: a próxima conexão tenta resume antes
   do bind (§3). Cair **durante** a negociação também volta ao laço.
 - `<failed/>` de resume, ou SM expirado no servidor, é recomeço
@@ -215,6 +235,22 @@ exige alteração deste documento:
   declarado e TCP de loopback com STARTTLS de verdade (certificado
   de fixture) pro caminho de produção — conectar, autenticar,
   bind, enable, enviar, ack, cair, retomar.
+- **Cenário -PLUS**: o servidor roteirizado anuncia
+  `SCRAM-SHA-256-PLUS`/`SCRAM-SHA-1-PLUS` (tls-exporter) ao lado
+  dos mecanismos sem PLUS, aplica a regra da RFC 5802 §6 sobre o
+  gs2 (client-first que não abre com `n,,` é recusado, como o
+  Prosody faz) e completa o SCRAM-SHA-256 até o sucesso — é o
+  cenário que enxerga a diferença que o Prosody enxerga
+  (sereno#19). A perna SCRAM dele é servida por um servidor
+  SCRAM-SHA-256 mínimo do próprio roteiro: o mecanismo servidor
+  da crate `sasl` só modela o mundo sem -PLUS (exige gs2 `y` de
+  cliente sem binding), então quem encena o Prosody aqui é o
+  roteiro, com a regra escrita nele.
+- **Erro de negociação emergindo**: na perna do serviço, um
+  servidor cujo certificado a configuração do cliente não valida
+  faz a tentativa morrer com `TentativaFalhou` nomeado
+  (`tls-recusado`) emitido na hora — nunca com o chamador
+  esperando um prazo de prontidão.
 - **Árvore sem `chrono`**: teste mecânico sobre o `Cargo.lock`
   (`chrono`, `xmpp-parsers` e `tokio-xmpp` ausentes), que é a
   conferência que o CI roda com a suíte [P, aceite do ticket].
