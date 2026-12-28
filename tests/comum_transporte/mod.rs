@@ -1,20 +1,13 @@
 //! Helpers compartilhados das suítes do transporte: configuração
-//! de bancada, o provedor SCRAM do servidor roteirizado (a outra
-//! ponta da troca é a própria crate `sasl`, lado servidor) e o
-//! motorista que alimenta a negociação com XML de verdade pelo
-//! leitor de quadros.
+//! de bancada, o servidor SCRAM do roteiro (encenado à mão — ver
+//! `NucleoScram`) e o motorista que alimenta a negociação com
+//! XML de verdade pelo leitor de quadros.
 
 #![allow(dead_code)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use jid::BareJid;
-use sasl::common::ChannelBinding;
-use sasl::common::Identity;
-use sasl::common::scram::Sha1;
-use sasl::secret::Pbkdf2Sha1;
-use sasl::server::mechanisms::Scram as ScramServidor;
-use sasl::server::{Mechanism as _, Provider, ProviderError, Response};
 
 use sereno::transporte::negociacao::{ConfigNegociacao, PoliticaSm, PoliticaTls};
 use sereno::transporte::quadro::LeitorDeQuadros;
@@ -83,83 +76,48 @@ pub fn enabled(id: &str) -> String {
     format!("<enabled xmlns='urn:xmpp:sm:3' id='{id}' resume='true' max='300'/>")
 }
 
-/// O provedor de segredo do servidor roteirizado: a senha da
-/// conta de bancada, derivada com sal fixo.
-pub struct ProvedorTeste;
-
-impl Provider<Pbkdf2Sha1> for ProvedorTeste {
-    fn provide(&self, _identity: &Identity) -> Result<Pbkdf2Sha1, ProviderError> {
-        Pbkdf2Sha1::derive(SENHA, b"sal-de-bancada", 4096).map_err(ProviderError::DeriveError)
-    }
+/// O hash de uma troca SCRAM do roteiro.
+#[derive(Clone, Copy)]
+enum AlgScram {
+    Sha1,
+    Sha256,
 }
 
-sasl::impl_validator_using_provider!(ProvedorTeste, sasl::secret::Pbkdf2Sha1);
-
-/// O lado servidor de uma troca SCRAM-SHA-1, sobre a crate `sasl`.
-pub struct ServidorScram {
-    mecanismo: ScramServidor<Sha1, ProvedorTeste>,
-}
-
-impl ServidorScram {
-    pub fn novo() -> Self {
-        ServidorScram {
-            mecanismo: ScramServidor::new(ProvedorTeste, ChannelBinding::Unsupported),
-        }
-    }
-
-    /// Recebe o payload inicial do cliente (decodificado) e
-    /// devolve o challenge (pra codificar na stanza).
-    pub fn desafio(&mut self, inicial: &[u8]) -> Vec<u8> {
-        match self.mecanismo.respond(inicial).expect("respond inicial") {
-            Response::Proceed(dados) => dados,
-            outra => panic!("esperava Proceed, veio {outra:?}"),
-        }
-    }
-
-    /// Recebe a resposta do cliente e devolve o payload do
-    /// `<success/>` (a assinatura do servidor).
-    pub fn sucesso(&mut self, resposta: &[u8]) -> Vec<u8> {
-        match self.mecanismo.respond(resposta).expect("respond resposta") {
-            Response::Success(_, dados) => dados,
-            outra => panic!("esperava Success, veio {outra:?}"),
-        }
-    }
-}
-
-/// O lado servidor de uma troca SCRAM-SHA-256 num servidor que
-/// anuncia -PLUS — encenado à mão porque o mecanismo servidor da
-/// crate `sasl` só modela o mundo sem -PLUS (ele exige gs2 `y`
-/// de cliente sem binding, que é justamente o que um servidor
-/// -PLUS recusa). Aqui vale a regra do Prosody (RFC 5802 §6):
-/// cliente no mecanismo sem PLUS tem que abrir o client-first
-/// com gs2 `n,,`; qualquer outra abertura é recusa. A troca
-/// segue o RFC 5802 inteiro: server-first com sal, prova do
-/// cliente conferida (StoredKey) e assinatura do servidor.
-pub struct ServidorScram256 {
-    estado: Option<EstadoScram256>,
-}
-
-struct EstadoScram256 {
-    cliente_first_bare: String,
-    servidor_first: String,
-    salgada: Vec<u8>,
-}
-
-fn hmac_sha256(chave: &[u8], dados: &[u8]) -> Vec<u8> {
+fn hmac_scram(alg: AlgScram, chave: &[u8], dados: &[u8]) -> Vec<u8> {
     use hmac::{Hmac, Mac};
-    let mut mac = <Hmac<sha2::Sha256>>::new_from_slice(chave).expect("hmac aceita a chave");
-    mac.update(dados);
-    mac.finalize().into_bytes().to_vec()
+    match alg {
+        AlgScram::Sha1 => {
+            let mut mac =
+                <Hmac<sha1::Sha1>>::new_from_slice(chave).expect("hmac aceita a chave");
+            mac.update(dados);
+            mac.finalize().into_bytes().to_vec()
+        }
+        AlgScram::Sha256 => {
+            let mut mac =
+                <Hmac<sha2::Sha256>>::new_from_slice(chave).expect("hmac aceita a chave");
+            mac.update(dados);
+            mac.finalize().into_bytes().to_vec()
+        }
+    }
 }
 
-fn pbkdf2_sha256(senha: &[u8], sal: &[u8], iteracoes: u32) -> Vec<u8> {
-    // PBKDF2 de um bloco só (a saída tem o tamanho do SHA-256).
+fn resumo_scram(alg: AlgScram, dados: &[u8]) -> Vec<u8> {
+    use sha2::Digest as _;
+    match alg {
+        AlgScram::Sha1 => sha1::Sha1::digest(dados).to_vec(),
+        AlgScram::Sha256 => sha2::Sha256::digest(dados).to_vec(),
+    }
+}
+
+fn pbkdf2_scram(alg: AlgScram, senha: &[u8], sal: &[u8], iteracoes: u32) -> Vec<u8> {
+    // PBKDF2 de um bloco só (a saída tem o tamanho do hash, que
+    // é o dkLen do SCRAM nos dois algoritmos).
     let mut bloco = sal.to_vec();
     bloco.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = hmac_sha256(senha, &bloco);
+    let mut u = hmac_scram(alg, senha, &bloco);
     let mut t = u.clone();
     for _ in 1..iteracoes {
-        u = hmac_sha256(senha, &u);
+        u = hmac_scram(alg, senha, &u);
         for (a, b) in t.iter_mut().zip(u.iter()) {
             *a ^= b;
         }
@@ -167,21 +125,58 @@ fn pbkdf2_sha256(senha: &[u8], sal: &[u8], iteracoes: u32) -> Vec<u8> {
     t
 }
 
-impl ServidorScram256 {
-    pub fn novo() -> Self {
-        ServidorScram256 { estado: None }
+/// O núcleo do servidor SCRAM do roteiro, encenado à mão
+/// (RFC 5802 inteiro: server-first com sal fixo, prova do
+/// cliente conferida via StoredKey, assinatura do servidor).
+///
+/// Encenado à mão porque o mecanismo servidor da crate `sasl`
+/// não aceita o gs2 `n,,` em configuração nenhuma — ele exige
+/// `y` de cliente sem binding, que era justamente o defeito do
+/// sereno#19: o roteiro antigo era cúmplice dele e a suíte
+/// inteira era cega à diferença. Aqui o client-first **tem** que
+/// abrir com `n,,` — o cliente declara `ChannelBinding::None` —
+/// e, no cenário -PLUS, essa é também a regra que o Prosody
+/// aplica (RFC 5802 §6).
+struct NucleoScram {
+    alg: AlgScram,
+    anuncia_plus: bool,
+    estado: Option<EstadoScram>,
+}
+
+struct EstadoScram {
+    cliente_first_bare: String,
+    servidor_first: String,
+    salgada: Vec<u8>,
+}
+
+impl NucleoScram {
+    fn novo(alg: AlgScram, anuncia_plus: bool) -> Self {
+        NucleoScram {
+            alg,
+            anuncia_plus,
+            estado: None,
+        }
     }
 
-    /// Recebe o client-first (decodificado), aplica a regra do
-    /// gs2 e devolve o server-first (pra codificar na stanza).
-    pub fn desafio(&mut self, inicial: &[u8]) -> Vec<u8> {
+    /// Recebe o client-first (decodificado), confere o gs2 e
+    /// devolve o server-first (pra codificar na stanza).
+    fn desafio(&mut self, inicial: &[u8]) -> Vec<u8> {
         let texto = String::from_utf8(inicial.to_vec()).expect("client-first em utf-8");
-        assert!(
-            texto.starts_with("n,,"),
-            "servidor que anuncia -PLUS recusa gs2 que não abre com \
-             `n,,` (RFC 5802 §6, malformed-request): veio `{}`",
-            &texto[..texto.len().min(3)]
-        );
+        if self.anuncia_plus {
+            assert!(
+                texto.starts_with("n,,"),
+                "servidor que anuncia -PLUS recusa gs2 que não abre com \
+                 `n,,` (RFC 5802 §6, malformed-request): veio `{}`",
+                &texto[..texto.len().min(3)]
+            );
+        } else {
+            assert!(
+                texto.starts_with("n,,"),
+                "o cliente declara ChannelBinding::None: o gs2 abre com \
+                 `n,,`, veio `{}`",
+                &texto[..texto.len().min(3)]
+            );
+        }
         let bare = texto[3..].to_string();
         let nonce_cliente = bare
             .split(',')
@@ -191,8 +186,8 @@ impl ServidorScram256 {
             "r={nonce_cliente}nonce-servidor-bancada,s={},i=4096",
             b64(b"sal-de-bancada")
         );
-        let salgada = pbkdf2_sha256(SENHA.as_bytes(), b"sal-de-bancada", 4096);
-        self.estado = Some(EstadoScram256 {
+        let salgada = pbkdf2_scram(self.alg, SENHA.as_bytes(), b"sal-de-bancada", 4096);
+        self.estado = Some(EstadoScram {
             cliente_first_bare: bare,
             servidor_first: servidor_first.clone(),
             salgada,
@@ -202,8 +197,7 @@ impl ServidorScram256 {
 
     /// Recebe o client-final, confere a prova e devolve o
     /// payload do `<success/>` (a assinatura do servidor).
-    pub fn sucesso(&mut self, resposta: &[u8]) -> Vec<u8> {
-        use sha2::Digest as _;
+    fn sucesso(&mut self, resposta: &[u8]) -> Vec<u8> {
         let texto = String::from_utf8(resposta.to_vec()).expect("client-final em utf-8");
         assert!(
             texto.starts_with("c=biws,"),
@@ -218,21 +212,74 @@ impl ServidorScram256 {
             "{},{},{}",
             estado.cliente_first_bare, estado.servidor_first, sem_prova
         );
-        let client_key = hmac_sha256(&estado.salgada, b"Client Key");
-        let stored_key = sha2::Sha256::digest(&client_key);
-        let assinatura = hmac_sha256(&stored_key, auth.as_bytes());
+        let client_key = hmac_scram(self.alg, &estado.salgada, b"Client Key");
+        let stored_key = resumo_scram(self.alg, &client_key);
+        let assinatura = hmac_scram(self.alg, &stored_key, auth.as_bytes());
         let recuperada: Vec<u8> = prova
             .iter()
             .zip(assinatura.iter())
             .map(|(p, a)| p ^ a)
             .collect();
         assert_eq!(
-            sha2::Sha256::digest(&recuperada).as_slice(),
-            stored_key.as_slice(),
+            resumo_scram(self.alg, &recuperada),
+            stored_key,
             "a prova do cliente confere (StoredKey)"
         );
-        let server_key = hmac_sha256(&estado.salgada, b"Server Key");
-        format!("v={}", b64(&hmac_sha256(&server_key, auth.as_bytes()))).into_bytes()
+        let server_key = hmac_scram(self.alg, &estado.salgada, b"Server Key");
+        format!("v={}", b64(&hmac_scram(self.alg, &server_key, auth.as_bytes()))).into_bytes()
+    }
+}
+
+/// O lado servidor de uma troca SCRAM-SHA-1 (servidor sem -PLUS).
+pub struct ServidorScram {
+    nucleo: NucleoScram,
+}
+
+impl ServidorScram {
+    pub fn novo() -> Self {
+        ServidorScram {
+            nucleo: NucleoScram::novo(AlgScram::Sha1, false),
+        }
+    }
+
+    /// Recebe o payload inicial do cliente (decodificado) e
+    /// devolve o challenge (pra codificar na stanza).
+    pub fn desafio(&mut self, inicial: &[u8]) -> Vec<u8> {
+        self.nucleo.desafio(inicial)
+    }
+
+    /// Recebe a resposta do cliente e devolve o payload do
+    /// `<success/>` (a assinatura do servidor).
+    pub fn sucesso(&mut self, resposta: &[u8]) -> Vec<u8> {
+        self.nucleo.sucesso(resposta)
+    }
+}
+
+/// O lado servidor de uma troca SCRAM-SHA-256 num servidor que
+/// anuncia -PLUS: aqui vale a regra do Prosody (RFC 5802 §6) —
+/// cliente no mecanismo sem PLUS tem que abrir o client-first
+/// com gs2 `n,,`; qualquer outra abertura é recusa.
+pub struct ServidorScram256 {
+    nucleo: NucleoScram,
+}
+
+impl ServidorScram256 {
+    pub fn novo() -> Self {
+        ServidorScram256 {
+            nucleo: NucleoScram::novo(AlgScram::Sha256, true),
+        }
+    }
+
+    /// Recebe o client-first (decodificado), aplica a regra do
+    /// gs2 e devolve o server-first (pra codificar na stanza).
+    pub fn desafio(&mut self, inicial: &[u8]) -> Vec<u8> {
+        self.nucleo.desafio(inicial)
+    }
+
+    /// Recebe o client-final, confere a prova e devolve o
+    /// payload do `<success/>` (a assinatura do servidor).
+    pub fn sucesso(&mut self, resposta: &[u8]) -> Vec<u8> {
+        self.nucleo.sucesso(resposta)
     }
 }
 

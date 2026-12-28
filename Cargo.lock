@@ -628,7 +628,7 @@ dependencies = [
 
 [[package]]
 name = "sereno"
-version = "0.1.0-dev.32+20261226.d23417a"
+version = "0.1.0-dev.33+20261228.e0d2d6e"
 dependencies = [
  "base64",
  "hmac",
@@ -639,6 +639,7 @@ dependencies = [
  "rustls-pemfile",
  "rxml",
  "sasl",
+ "sha1",
  "sha2",
  "tokio",
  "tokio-rustls",

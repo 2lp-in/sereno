@@ -900,6 +900,16 @@ async fn esperar_conectado(rx: &mut mpsc::Receiver<EventoTransporte>, retomada: 
 }
 
 async fn esperar_desconectado(rx: &mut mpsc::Receiver<EventoTransporte>) {
+    // Desde o sereno#19 a queda chega primeiro como
+    // TentativaFalhou, com a causa nomeada (aqui: o servidor
+    // some no fim do roteiro, então `conexao-encerrada`), e só
+    // depois como Desconectado.
+    match rx.recv().await.expect("canal de eventos aberto") {
+        EventoTransporte::TentativaFalhou { erro } => {
+            assert_eq!(erro.codigo(), "conexao-encerrada", "veio {erro:?}");
+        }
+        outro => panic!("esperava TentativaFalhou, veio {outro:?}"),
+    }
     match rx.recv().await.expect("canal de eventos aberto") {
         EventoTransporte::Desconectado => {}
         outro => panic!("esperava Desconectado, veio {outro:?}"),
