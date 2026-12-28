@@ -1,6 +1,6 @@
 [package]
 name = "sereno"
-version = "0.1.0-dev.32+20261226.d23417a"
+version = "0.1.0-dev.33+20261228.e0d2d6e"
 edition = "2024"
 description = "Bouncer XMPP do Xampu: o vigia noturno que segura a sessão"
 license = "GPL-3.0-or-later"
@@ -20,6 +20,8 @@ webpki-roots = "0.26"
 [dev-dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls-pemfile = "2"
+hmac = "0.12"
+sha2 = "0.10"
 
 [profile.release]
 opt-level = 3

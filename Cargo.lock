@@ -628,9 +628,10 @@ dependencies = [
 
 [[package]]
 name = "sereno"
-version = "0.1.0-dev.0"
+version = "0.1.0-dev.32+20261226.d23417a"
 dependencies = [
  "base64",
+ "hmac",
  "jid",
  "minidom",
  "rusqlite",
@@ -638,6 +639,7 @@ dependencies = [
  "rustls-pemfile",
  "rxml",
  "sasl",
+ "sha2",
  "tokio",
  "tokio-rustls",
  "webpki-roots 0.26.11",

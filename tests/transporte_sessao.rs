@@ -296,6 +296,137 @@ async fn sessao_completa_sobre_duplex() {
 }
 
 // ----------------------------------------------------------------
+// Perna 1c: o cenário -PLUS (sereno#19) — o servidor anuncia
+// SCRAM-…-PLUS como o Prosody real, aplica a regra do gs2 da
+// RFC 5802 §6 e completa o SCRAM-SHA-256 até a sessão pronta.
+// Sem este cenário a suíte é cega à diferença que o Prosody
+// enxerga: o gs2 `y,,` que o default da crate `sasl` gera.
+// ----------------------------------------------------------------
+
+/// A perna SASL do roteiro -PLUS: auth (SCRAM-SHA-256, nunca o
+/// -PLUS — a costura não expõe o vínculo TLS) → challenge →
+/// response → success, com o gs2 conferido pelo servidor.
+async fn perna_sasl_plus_servidor<S: AsyncRead + AsyncWrite + Unpin>(
+    ouvido: &mut Ouvido<S>,
+) -> Result<(), String> {
+    let auth = ouvido.elemento().await?;
+    if !auth.is("auth", "urn:ietf:params:xml:ns:xmpp-sasl") {
+        return Err(format!("esperava auth, veio {auth:?}"));
+    }
+    if auth.attr("mechanism") != Some("SCRAM-SHA-256") {
+        return Err(format!(
+            "esperava auth SCRAM-SHA-256, veio {:?}",
+            auth.attr("mechanism")
+        ));
+    }
+    let mut scram = ServidorScram256::novo();
+    let desafio = scram.desafio(&desb64(&auth.text()));
+    ouvido
+        .escrever(&format!(
+            "<challenge xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{}</challenge>",
+            b64(&desafio)
+        ))
+        .await?;
+    let resposta = ouvido.elemento().await?;
+    let sucesso = scram.sucesso(&desb64(&resposta.text()));
+    ouvido
+        .escrever(&format!(
+            "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{}</success>",
+            b64(&sucesso)
+        ))
+        .await?;
+    Ok(())
+}
+
+async fn roteiro_duplex_plus(corrente: DuplexStream) -> Result<(), String> {
+    let mut ouvido = Ouvido::novo(corrente);
+    ouvido.abertura().await?;
+    ouvido
+        .escrever(&format!("{ABERTURA}{FEATURES_SASL_PLUS}"))
+        .await?;
+    perna_sasl_plus_servidor(&mut ouvido).await?;
+    ouvido.reiniciar();
+    ouvido.abertura().await?;
+    ouvido
+        .escrever(&format!("{ABERTURA}{FEATURES_BIND_SM}"))
+        .await?;
+    let iq = ouvido.elemento().await?;
+    let id = iq.attr("id").ok_or("bind sem id")?.to_string();
+    ouvido.escrever(&resultado_bind(&id)).await?;
+    let enable = ouvido.elemento().await?;
+    if !enable.is("enable", NS_SM) {
+        return Err(format!("esperava enable, veio {enable:?}"));
+    }
+    ouvido.escrever(&enabled("prev-plus")).await?;
+    let presenca = ouvido.elemento().await?;
+    if !presenca.is("presence", "jabber:client") {
+        return Err(format!("esperava presença inicial, veio {presenca:?}"));
+    }
+    let r1 = ouvido.elemento().await?;
+    if !r1.is("r", NS_SM) {
+        return Err(format!("esperava <r/> pós-presença, veio {r1:?}"));
+    }
+    ouvido.escrever("<a xmlns='urn:xmpp:sm:3' h='1'/>").await?;
+    // O cliente encerra: fecho ou fim da corrente fecham o roteiro.
+    let _ = ouvido.proximo().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sessao_completa_com_mecanismos_plus_anunciados() {
+    tokio::time::timeout(PRAZO, async {
+        let (cliente, servidor) = tokio::io::duplex(65536);
+        let tarefa_servidor = tokio::spawn(roteiro_duplex_plus(servidor));
+        let (tx_cmd, mut rx_cmd) = mpsc::channel::<ComandoSessao>(16);
+        let (tx_ev, mut rx_ev) = mpsc::channel::<EventoSessao>(64);
+        let cfg = config(PoliticaTls::PermitirClaro, PoliticaSm::Exigir);
+        let tarefa = tokio::spawn(async move {
+            let mut sm = MaquinaSm::nova();
+            conduzir(
+                cliente,
+                upgrade_vedado(),
+                cfg,
+                Duration::from_secs(10),
+                None,
+                &mut sm,
+                &mut rx_cmd,
+                &tx_ev,
+            )
+            .await
+        });
+
+        // A sessão fica pronta: o SCRAM completou contra o
+        // servidor que anuncia -PLUS (o gs2 `n,,` passou na regra
+        // da RFC 5802 §6 e a prova conferiu).
+        let mut pronta = None;
+        while let Some(ev) = rx_ev.recv().await {
+            if let EventoSessao::Pronta(info) = ev {
+                pronta = Some(info);
+                break;
+            }
+        }
+        let info = pronta.expect("a sessão ficou pronta com -PLUS anunciado");
+        assert_eq!(info.jid_completo, JID_COMPLETO);
+        assert_eq!(info.sm.expect("sm").previd, "prev-plus");
+
+        tx_cmd
+            .send(ComandoSessao::Encerrar)
+            .await
+            .expect("encerrar");
+        tarefa
+            .await
+            .expect("tarefa da sessão")
+            .expect("a sessão encerra limpa");
+        tarefa_servidor
+            .await
+            .expect("tarefa do servidor")
+            .expect("roteiro do servidor");
+    })
+    .await
+    .expect("a sessão -PLUS não andou no prazo");
+}
+
+// ----------------------------------------------------------------
 // Perna 1b: a reconciliação da retomada no conduzir — o que a
 // sessão anterior deixou pendente volta como Confirmadas ou
 // Falharam, nunca some em silêncio (transporte.md §4).
@@ -908,6 +1039,110 @@ async fn servico_sobe_envia_confirma_retoma_e_encerra() {
     })
     .await
     .expect("o serviço não andou no prazo");
+}
+
+/// A configuração TLS de um cliente que não valida o
+/// certificado da fixture: nenhuma raiz — o handshake é abortado
+/// por ele, como o de um servidor com cadeia desconhecida.
+fn config_tls_sem_raizes() -> Arc<rustls::ClientConfig> {
+    rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("versões")
+    .with_root_certificates(rustls::RootCertStore::empty())
+    .with_no_client_auth()
+    .into()
+}
+
+/// O roteiro do certificado não validável: abertura, features
+/// com STARTTLS, proceed — e o handshake que o cliente aborta.
+/// Aceita quantas tentativas o laço do serviço fizer.
+async fn roteiro_certificado_recusado(
+    listener: tokio::net::TcpListener,
+    aceitador: tokio_rustls::TlsAcceptor,
+) {
+    loop {
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let aceitador = aceitador.clone();
+        tokio::spawn(async move {
+            let mut ouvido = Ouvido::novo(tcp);
+            if ouvido.abertura().await.is_err() {
+                return;
+            }
+            if ouvido
+                .escrever(&format!("{ABERTURA}{FEATURES_TLS}"))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            let _ = ouvido.elemento().await; // o <starttls/>
+            if ouvido.escrever(PROCEED).await.is_err() {
+                return;
+            }
+            let Ouvido {
+                corrente: tcp,
+                leitor: _,
+                fila: _,
+            } = ouvido;
+            // O cliente aborta o handshake: o accept morre aqui,
+            // e é o cliente quem tem que dizer isso — nomeado.
+            let _ = aceitador.accept(tcp).await;
+        });
+    }
+}
+
+#[tokio::test]
+async fn falha_de_negociacao_emerge_nomeada_no_servico() {
+    tokio::time::timeout(PRAZO, async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let porta = listener.local_addr().expect("addr").port();
+        let tarefa_servidor = tokio::spawn(roteiro_certificado_recusado(listener, aceitador_tls()));
+
+        let (store, _conta) = comum::store_com_conta("transporte-falha-nomeada");
+        let config = ConfigTransporte {
+            conta: CONTA.to_string(),
+            senha: SENHA.to_string(),
+            recurso: RECURSO.to_string(),
+            endereco: EnderecoServidor {
+                host: "127.0.0.1".to_string(),
+                porta,
+                dominio: "sereno.teste".to_string(),
+            },
+            politica_tls: PoliticaTls::Exigir,
+            politica_sm: PoliticaSm::Exigir,
+            config_tls: Some(config_tls_sem_raizes()),
+            backoff_inicial: Duration::from_millis(10),
+            backoff_maximo: Duration::from_millis(40),
+            prazo_negociacao: Duration::from_secs(10),
+        };
+        let (tx_ev, mut rx_ev) = mpsc::channel::<EventoTransporte>(64);
+        let inicio = std::time::Instant::now();
+        let (_transporte, _relatorio) = iniciar(config, store, tx_ev).expect("iniciar o serviço");
+
+        // O desfecho da tentativa chega como evento, com o erro
+        // nomeado — na hora, não quando um prazo de prontidão
+        // esgotar na mão do chamador (sereno#19).
+        match rx_ev.recv().await.expect("canal de eventos aberto") {
+            EventoTransporte::TentativaFalhou { erro } => {
+                assert_eq!(erro.codigo(), "tls-recusado", "veio {erro:?}");
+                assert!(
+                    inicio.elapsed() < Duration::from_secs(5),
+                    "o erro emergiu na hora ({:?}), não no prazo de negociação",
+                    inicio.elapsed()
+                );
+            }
+            outro => panic!("esperava TentativaFalhou, veio {outro:?}"),
+        }
+        tarefa_servidor.abort();
+    })
+    .await
+    .expect("a falha nomeada não emergiu no prazo");
 }
 
 #[tokio::test]
