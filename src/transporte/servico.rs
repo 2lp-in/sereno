@@ -301,10 +301,7 @@ async fn tentar(
     let tcp = match conectar_tcp(&config.endereco).await {
         Ok(tcp) => tcp,
         Err(erro) => {
-            return Desfecho::Caiu {
-                houve_sessao,
-                erro,
-            };
+            return Desfecho::Caiu { houve_sessao, erro };
         }
     };
     let config_tls = match &config.config_tls {
@@ -312,10 +309,7 @@ async fn tentar(
         None => match config_tls_padrao() {
             Ok(c) => c,
             Err(erro) => {
-                return Desfecho::Caiu {
-                    houve_sessao,
-                    erro,
-                };
+                return Desfecho::Caiu { houve_sessao, erro };
             }
         },
     };
@@ -336,10 +330,7 @@ async fn tentar(
     let conta_bare = match conta_validada(config) {
         Ok(conta) => conta,
         Err(erro) => {
-            return Desfecho::Caiu {
-                houve_sessao,
-                erro,
-            };
+            return Desfecho::Caiu { houve_sessao, erro };
         }
     };
     let cfg_negociacao = ConfigNegociacao {

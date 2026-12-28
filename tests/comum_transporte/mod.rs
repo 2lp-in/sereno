@@ -87,14 +87,12 @@ fn hmac_scram(alg: AlgScram, chave: &[u8], dados: &[u8]) -> Vec<u8> {
     use hmac::{Hmac, Mac};
     match alg {
         AlgScram::Sha1 => {
-            let mut mac =
-                <Hmac<sha1::Sha1>>::new_from_slice(chave).expect("hmac aceita a chave");
+            let mut mac = <Hmac<sha1::Sha1>>::new_from_slice(chave).expect("hmac aceita a chave");
             mac.update(dados);
             mac.finalize().into_bytes().to_vec()
         }
         AlgScram::Sha256 => {
-            let mut mac =
-                <Hmac<sha2::Sha256>>::new_from_slice(chave).expect("hmac aceita a chave");
+            let mut mac = <Hmac<sha2::Sha256>>::new_from_slice(chave).expect("hmac aceita a chave");
             mac.update(dados);
             mac.finalize().into_bytes().to_vec()
         }
@@ -226,7 +224,11 @@ impl NucleoScram {
             "a prova do cliente confere (StoredKey)"
         );
         let server_key = hmac_scram(self.alg, &estado.salgada, b"Server Key");
-        format!("v={}", b64(&hmac_scram(self.alg, &server_key, auth.as_bytes()))).into_bytes()
+        format!(
+            "v={}",
+            b64(&hmac_scram(self.alg, &server_key, auth.as_bytes()))
+        )
+        .into_bytes()
     }
 }
 
