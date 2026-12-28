@@ -1,6 +1,6 @@
 [package]
 name = "sereno"
-version = "0.1.0-dev.0"
+version = "0.1.0-dev.32+20261226.d23417a"
 edition = "2024"
 description = "Bouncer XMPP do Xampu: o vigia noturno que segura a sessão"
 license = "GPL-3.0-or-later"
